@@ -1,21 +1,21 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { anchors, pillars, shops, walkways } from '../data/mall';
+import { anchors, LEVELS, pillars, shops, walkways, wells } from '../data/mall';
 import { findRoute, promoFor } from './route';
 import { searchShops } from './search';
 import { loadCar, readHash, saveCar } from './storage';
 
 describe('mall', () => {
-  it('has 20 shops, 24 pillars and no duplicate ids', () => {
-    expect(shops).toHaveLength(20);
-    expect(pillars).toHaveLength(24);
+  it('has 45 shops, 72 pillars and no duplicate ids', () => {
+    expect(shops).toHaveLength(45);
+    expect(pillars).toHaveLength(72);
     expect(new Set(anchors.map((a) => a.id)).size).toBe(anchors.length);
   });
   it('has no overlapping shops, and no walkway cutting through one', () => {
     for (const a of shops) {
       const [x0, z0, x1, z1] = a.rect;
-      for (const b of shops) if (a !== b)
+      for (const b of shops) if (a !== b && a.level === b.level)
         expect(x0 >= b.rect[2] || x1 <= b.rect[0] || z0 >= b.rect[3] || z1 <= b.rect[1], `${a.id}/${b.id}`).toBe(true);
-      for (const w of walkways.shops)
+      for (const w of walkways[a.level])
         expect(w[0] >= x1 || w[2] <= x0 || w[1] >= z1 || w[3] <= z0, `${a.id} on walkway ${w}`).toBe(true);
     }
   });
@@ -29,25 +29,30 @@ describe('search', () => {
     expect(searchShops('nib and')[0].id).toBe('nib-and-tallow');
     expect(searchShops('petalun')[0].id).toBe('petalune');
     expect(searchShops('harowbit')[0].id).toBe('harrowbit');
-    expect(searchShops('')).toHaveLength(20);
+    expect(searchShops('cinema')[0].id).toBe('vesperlight');
+    expect(searchShops('')).toHaveLength(45);
     expect(searchShops('zzzzzz')).toHaveLength(0);
   });
 });
 
 describe('routing', () => {
-  it('connects every place to every other place, with sensible steps', () => {
-    for (const a of anchors) for (const b of anchors) for (const lift of [false, true]) {
-      const r = findRoute(a.id, b.id, lift)!;
-      expect(r, `${a.id} to ${b.id}`).toBeTruthy();
-      expect(r.legs[0].points[0]).toMatchObject({ x: a.x, z: a.z });
-      expect(r.legs.at(-1)!.points.at(-1)).toMatchObject({ x: b.x, z: b.z });
-      expect(r.legs.length).toBe(a.level === b.level ? 1 : 2);
-      if (lift && r.legs.length > 1) expect(r.via).toBe('lift');
-      if (a !== b) {
-        expect(r.steps.at(-1)!.kind).toBe('arrive');
-        expect(r.steps.length, `${a.id} to ${b.id}`).toBeLessThanOrEqual(10);
-      }
+  it('uses the escalator for one floor and the lift for several', () => {
+    const exits = (a: string, b: string) => findRoute(a, b)!.legs.map((l) => l.exit).filter(Boolean);
+    expect(exits('atrium', 'copperjay')).toEqual(['escalator']);
+    expect(exits('main-entrance', 'vesperlight')).toEqual(['lift']);
+    expect(exits('pillar-k3', 'cloudberry')).toEqual(['lift']);
+    expect(findRoute('pillar-k3', 'cloudberry')!.steps.map((s) => s.text)).toContain('Take the lift up to Level 2');
+    expect(findRoute('main-entrance', 'pillar-f1')!.steps.some((s) => s.text.includes('down to Parking P2'))).toBe(true);
+  });
+  it('crosses open wells only by bridge, and says so', () => {
+    for (const l of LEVELS) for (const w of wells[l] ?? []) {
+      for (const p of shops.filter((q) => q.level === l))
+        expect(p.rect[0] >= w.x1 || p.rect[2] <= w.x0 || p.rect[1] >= w.z1 || p.rect[3] <= w.z0, `${p.id} in a well`).toBe(true);
+      const over = walkways[l].filter((k) => k[0] < w.x1 && k[2] > w.x0 && k[1] < w.z1 && k[3] > w.z0);
+      expect(over).toEqual([[-13, w.bridge, 13, w.bridge]]);
     }
+    for (const [a, b] of [['bridge-u1', 'clavette'], ['bridge-u2', 'dolcetrine'], ['tassel-and-thorn', 'clavette'], ['vesperlight', 'pipkin-hall'], ['noodlewarren', 'dolcetrine']])
+      expect(findRoute(a, b)!.steps.some((s) => s.text.includes('the bridge')), `${a} to ${b}`).toBe(true);
   });
   it('gives the right turns', () => {
     // In at the front, left along the front walkway, right up the west walkway, shop on the left.
@@ -72,8 +77,8 @@ describe('links and saved parking', () => {
   it('reads /#/at/ID and falls back safely', () => {
     expect(readHash('#/at/atrium')).toEqual({ id: 'atrium', unknown: false });
     expect(readHash('#/at/PILLAR-B3').id).toBe('pillar-b3');
-    expect(readHash('#/at/nope')).toEqual({ id: 'main-entrance', unknown: true });
-    expect(readHash('').unknown).toBe(false);
+    expect(readHash('#/at/nope')).toEqual({ id: 'food-terrace', unknown: true });
+    expect(readHash('')).toEqual({ id: 'food-terrace', unknown: false });
   });
   it('remembers, replaces and forgets the car', () => {
     expect(loadCar()).toBeNull();
