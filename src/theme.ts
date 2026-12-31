@@ -9,8 +9,10 @@ import '@fontsource-variable/jost';
 import '@fontsource/marcellus';
 import '@fontsource-variable/nunito';
 import '@fontsource-variable/fredoka';
+import '@fontsource/chakra-petch/latin-400.css';
+import '@fontsource/chakra-petch/latin-600.css';
 
-export type ThemeId = 'light' | 'dark' | 'warm';
+export type ThemeId = 'light' | 'dark' | 'warm' | 'spy';
 export type Category = 'fashion' | 'home' | 'food' | 'beauty' | 'leisure';
 export type Zone = 'A' | 'B' | 'C' | 'D';
 
@@ -54,6 +56,14 @@ export interface Theme {
     shops: Record<Category, string>;
     sunlight: number; // 0–1
     ambient: number; // 0–1
+    /** Optional: draw see-through blocks with glowing outlines instead of solid ones */
+    hologram?: {
+      line: string; // outline colour
+      lineWidth: number; // px
+      grid: string; // floor grid colour
+      gridSize: number; // m between grid lines
+      fill: number; // how solid the blocks are, 0–1
+    };
   };
   /** Parking zone colours, and the text colour that sits on top of them */
   zones: Record<Zone, string>;
@@ -209,6 +219,57 @@ export const themes: Record<ThemeId, Theme> = {
     },
     zones: { A: '#0b7285', B: '#2f7d32', C: '#c2410c', D: '#b02a6b' },
     onZone: '#ffffff',
+  },
+
+  spy: {
+    label: 'Spy',
+    fonts: {
+      heading: '"Chakra Petch", system-ui, sans-serif',
+      body: '"Chakra Petch", system-ui, sans-serif',
+      headingWeight: 600,
+    },
+    ui: {
+      background: '#000000',
+      panel: '#03101a',
+      raised: '#0b2433',
+      line: '#1d4d66',
+      text: '#d6f5ff',
+      textSoft: '#8cc4da',
+    },
+    route: '#ff5a3c',
+    onRoute: '#160300',
+    corners: { button: 2, panel: 3 },
+    shadow: '0 0 0 1px #1d4d66, 0 0 22px rgba(90, 205, 255, 0.18)',
+    model: {
+      wallHeight: 5,
+      shopCorner: 0,
+      shopGap: 0.7,
+      slabThickness: 0.5,
+      slabCorner: 0,
+      pillarHeight: 3.6,
+      routeWidth: 1.1,
+      floor: '#010a11',
+      parkingFloor: '#010a11',
+      slabEdge: '#0a3348',
+      door: '#d6f5ff',
+      core: '#bdefff',
+      planter: '#2b86ab',
+      foliage: '#2b86ab',
+      car: '#4fb4da',
+      bayLine: '#2b86ab',
+      shops: {
+        fashion: '#4cc9f5',
+        home: '#4cc9f5',
+        food: '#4cc9f5',
+        beauty: '#4cc9f5',
+        leisure: '#4cc9f5',
+      },
+      sunlight: 0,
+      ambient: 1,
+      hologram: { line: '#8fe3ff', lineWidth: 1.3, grid: '#0d3c54', gridSize: 4, fill: 0.16 },
+    },
+    zones: { A: '#7fdcff', B: '#7ff0c0', C: '#ffd07a', D: '#c6b0ff' },
+    onZone: '#02101a',
   },
 };
 

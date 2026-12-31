@@ -1,5 +1,8 @@
 import * as THREE from 'three';
 import { MapControls } from 'three/examples/jsm/controls/MapControls.js';
+import { LineMaterial } from 'three/examples/jsm/lines/LineMaterial.js';
+import { LineSegments2 } from 'three/examples/jsm/lines/LineSegments2.js';
+import { LineSegmentsGeometry } from 'three/examples/jsm/lines/LineSegmentsGeometry.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { anchorById, BAY_ROWS, BAY_Z, ESCALATOR, FOOTPRINT, LIFT, pillarById, pillars, shops, ZONES, type Level } from '../data/mall';
 import type { Pt, Route } from '../lib/route';
@@ -352,11 +355,29 @@ export class MallScene {
   }
 
   private mesh(geo: THREE.BufferGeometry, colour: string, parent: THREE.Object3D, cast = true) {
-    const m = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ color: colour }));
-    m.castShadow = cast;
-    m.receiveShadow = true;
+    const m = new THREE.Mesh(geo, this.material(colour));
+    const holo = this.theme.model.hologram;
+    m.castShadow = cast && !holo;
+    m.receiveShadow = !holo;
+    if (holo) m.add(this.outline(new THREE.EdgesGeometry(geo, 20), colour));
     parent.add(m);
     return m;
+  }
+
+  private material(colour: string) {
+    const holo = this.theme.model.hologram;
+    return holo
+      ? new THREE.MeshLambertMaterial({ color: colour, transparent: true, opacity: holo.fill, depthWrite: false })
+      : new THREE.MeshLambertMaterial({ color: colour });
+  }
+
+  /** Glowing lines for the hologram look. They ignore taps, so the block behind is what gets picked. */
+  private outline(edges: THREE.BufferGeometry, colour: string, width = this.theme.model.hologram!.lineWidth) {
+    const geo = new LineSegmentsGeometry().setPositions(edges.getAttribute('position').array as Float32Array);
+    edges.dispose();
+    const lines = new LineSegments2(geo, new LineMaterial({ color: colour, linewidth: width, transparent: true }));
+    lines.raycast = () => {};
+    return lines;
   }
 
   private slab(level: Level, colour: string, hole: boolean) {
@@ -372,6 +393,15 @@ export class MallScene {
     const mesh = new THREE.Mesh(geo, [new THREE.MeshLambertMaterial({ color: colour }), new THREE.MeshLambertMaterial({ color: m.slabEdge })]);
     mesh.receiveShadow = true;
     this.levels[level].add(mesh);
+    const holo = m.hologram;
+    if (holo) {
+      const pts: number[] = [];
+      const step = holo.gridSize;
+      for (let x = Math.ceil(-w / 2 / step) * step; x <= w / 2; x += step) pts.push(x, 0.02, -d / 2 - e, x, 0.02, d / 2 + e);
+      for (let z = Math.ceil(-d / 2 / step) * step; z <= d / 2; z += step) pts.push(-w / 2 - e, 0.02, z, w / 2 + e, 0.02, z);
+      const grid = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
+      this.levels[level].add(this.outline(grid, holo.grid, 1), this.outline(new THREE.EdgesGeometry(geo, 20), holo.line, holo.lineWidth * 1.4));
+    }
   }
 
   private buildShops() {
@@ -467,7 +497,14 @@ export class MallScene {
     const cabin = new THREE.InstancedMesh(extrude(roundedRect(-1.2, -0.78, 1.1, 0.78, 0.4), 0.55, 1.05), new THREE.MeshLambertMaterial({ color: m.car }), cars.length);
     cars.forEach((c, i) => { body.setMatrixAt(i, c); cabin.setMatrixAt(i, c); });
     body.castShadow = cabin.castShadow = true;
-    g.add(body, cabin);
+    if (m.hologram) {
+      const edges = [body, cabin].map((part) => new THREE.EdgesGeometry(part.geometry, 40));
+      const all = mergeGeometries(cars.flatMap((c) => edges.map((e) => e.clone().applyMatrix4(c))));
+      g.add(this.outline(all, m.car, 0.8));
+      edges.forEach((e) => e.dispose());
+      body.dispose(); cabin.dispose();
+      body.geometry.dispose(); cabin.geometry.dispose();
+    } else g.add(body, cabin);
 
     for (const p of pillars) {
       const col = this.mesh(new THREE.BoxGeometry(1, m.pillarHeight, 1), zones[p.zone], g);
@@ -490,7 +527,13 @@ export class MallScene {
 
     for (const [id, mesh] of this.shopMeshes) {
       const p = shops.find((q) => q.id === id)!;
-      (mesh.material as THREE.MeshLambertMaterial).color.set(id === dest ? t.route : t.model.shops[p.category]);
+      const mat = mesh.material as THREE.MeshLambertMaterial;
+      mat.color.set(id === dest ? t.route : t.model.shops[p.category]);
+      const holo = t.model.hologram;
+      if (holo) {
+        mat.opacity = id === dest ? 0.6 : holo.fill;
+        ((mesh.children[0] as LineSegments2).material as LineMaterial).color.set(id === dest ? t.route : holo.line);
+      }
     }
 
     if (route) {
