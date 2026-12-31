@@ -17,7 +17,7 @@ escalators and bridges, and "Find my car". All stores and offers are invented.
 
 Add `#/at/` and a place to the address to set "You are here":
 
-- Places: `main-entrance`, `atrium`, `north-court`, `fashion-gallery` (Level 1), `food-terrace` (Level 2)
+- Places: `main-entrance`, `atrium`, `north-court`, `fashion-gallery` (Level 1), `food-terrace` (Level 2), `bridge-u1`, `bridge-u2`
 - Lifts: `lift-u2`, `lift-u1`, `lift-shops` (ground), `lift-parking` (P1), `lift-p2`, `lift-p3`
 - Escalators: `escalator-shops` (ground, down), `escalator-parking` (P1, up); otherwise `escalator-FLOOR-up` or `-down`, such as `escalator-u1-up`
 - Any store, by its id in `src/data/mall.ts`: `#/at/quillmoor`

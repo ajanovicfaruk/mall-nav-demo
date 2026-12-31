@@ -51,7 +51,7 @@ describe('routing', () => {
       const over = walkways[l].filter((k) => k[0] < w.x1 && k[2] > w.x0 && k[1] < w.z1 && k[3] > w.z0);
       expect(over).toEqual([[-13, w.bridge, 13, w.bridge]]);
     }
-    for (const [a, b] of [['tassel-and-thorn', 'clavette'], ['vesperlight', 'pipkin-hall'], ['noodlewarren', 'dolcetrine']])
+    for (const [a, b] of [['bridge-u1', 'clavette'], ['bridge-u2', 'dolcetrine'], ['tassel-and-thorn', 'clavette'], ['vesperlight', 'pipkin-hall'], ['noodlewarren', 'dolcetrine']])
       expect(findRoute(a, b)!.steps.some((s) => s.text.includes('the bridge')), `${a} to ${b}`).toBe(true);
   });
   it('gives the right turns', () => {

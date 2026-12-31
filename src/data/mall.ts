@@ -208,6 +208,8 @@ export const namedAnchors: Anchor[] = [
   { id: 'atrium', name: 'Atrium', level: 'shops', x: 0, z: 0 },
   { id: 'north-court', name: 'North court', level: 'shops', x: 0, z: -27 },
   { id: 'fashion-gallery', name: 'Fashion gallery', level: 'u1', x: 0, z: -27 },
+  { id: 'bridge-u1', name: 'Bridge, Level 1', level: 'u1', x: -13, z: -16.5 },
+  { id: 'bridge-u2', name: 'Bridge, Level 2', level: 'u2', x: -13, z: 17 },
   { id: 'food-terrace', name: 'Food terrace', level: 'u2', x: 0, z: 27 },
   ...LEVELS.map((level): Anchor => ({ id: `lift-${level}`, name: `Lift, ${LEVEL_NAME[level]}`, level, x: 0, z: -2.4 })),
 ];
