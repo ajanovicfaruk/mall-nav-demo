@@ -136,7 +136,7 @@ export class MallScene {
     let pts = (points ?? []).filter((p) => this.view === 'both' || p.level === this.view).map((p) => this.at(p.level, p.x, 0, p.z));
     let margin = 1.12;
     if (!pts.length || this.view === 'both') {
-      margin = 1.03;
+      margin = 1.01;
       pts = LEVELS.filter((l) => this.view === 'both' || l === this.view).flatMap((l) =>
         [[-1, -1, 1], [1, -1, 1], [-1, 1, 0], [1, 1, 0]].map(([x, z, top]) => this.at(l, (x * w) / 2, l === 'shops' ? top * this.theme.model.wallHeight : 0, (z * d) / 2)));
     }
@@ -456,7 +456,7 @@ export class MallScene {
       else door.position.z += p.door[1] === z0 ? inward : -inward;
       door.userData.id = p.id;
       const area = (x1 - x0) * (z1 - z0);
-      this.label(this.labels, 'shops', x1 - x0 < 15 ? p.name.replace(/ (?=\S+$)/, '\n') : p.name, 'shop', new THREE.Vector3((x0 + x1) / 2, m.wallHeight, (z0 + z1) / 2), 10 + area / 100, p.id);
+      this.label(this.labels, 'shops', x1 - x0 < 15 ? p.name.replace(/ (?=\S+$)/, '\n') : p.name, 'shop', new THREE.Vector3((x0 + x1) / 2, m.wallHeight, (z0 + z1) / 2 + (p.labelShift ?? 0)), 10 + area / 100, p.id);
     }
     this.buildCore('shops');
     // Planters in the wide walkways

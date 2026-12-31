@@ -19,6 +19,8 @@ export interface Shop {
   rect: [number, number, number, number];
   door: [number, number];
   promo?: string;
+  /** Metres to slide the name along z, so neighbours' names don't collide */
+  labelShift?: number;
 }
 
 export const CATEGORY_NAME: Record<Category, string> = {
@@ -62,6 +64,9 @@ export const shops: Shop[] = [
   s('zephrane', 'Zephrane', 'beauty', 'Glasses and eye tests', [0, 9, 10, 17], [5, 9]),
   s('gelato-brumel', 'Gelato Brumel', 'food', 'Ice cream', [-10, 17, 10, 24], [2, 24], 'Two scoops for the price of one'),
 ];
+
+shops.find((p) => p.id === 'oskelind')!.labelShift = 3.5;
+shops.find((p) => p.id === 'sorrelby')!.labelShift = -2;
 
 // ---- Parking -------------------------------------------------------------
 
