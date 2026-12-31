@@ -27,6 +27,7 @@ export function App() {
   /** True while the map is zoomed to the current step rather than the whole route. */
   const [closeUp, setCloseUp] = useState(false);
   const [dismissed, setDismissed] = useState<string[]>([]);
+  const [themesOpen, setThemesOpen] = useState(false);
   const [noMap, setNoMap] = useState(false);
 
   const mapEl = useRef<HTMLDivElement>(null);
@@ -112,7 +113,7 @@ export function App() {
     if (!s) return;
     s.setInsets(insets());
     s.frame(framed());
-  }, [view, route, allSteps, promo, themeId, step, closeUp]);
+  }, [view, route, allSteps, promo, themeId, themesOpen, step, closeUp]);
 
   useEffect(() => {
     let w = innerWidth;
@@ -149,12 +150,19 @@ export function App() {
       {noMap && <p className="no-map">This device can’t show the 3D map. Search and written directions still work.</p>}
 
       <header ref={topEl} className="top">
-        <h1>{MALL_NAME}</h1>
-        <div className="segment" role="group" aria-label="Theme">
-          {(Object.keys(themes) as ThemeId[]).map((t) => (
-            <button key={t} aria-pressed={t === themeId} onClick={() => setThemeId(t)}>{themes[t].label}</button>
-          ))}
+        <div className="top-row">
+          <h1>{MALL_NAME}</h1>
+          <button className="theme-button" aria-expanded={themesOpen} onClick={() => setThemesOpen(!themesOpen)}>
+            {themesOpen ? 'Done' : <><span className="soft">Theme</span> {themes[themeId].label}</>}
+          </button>
         </div>
+        {themesOpen && (
+          <div className="segment themes" role="group" aria-label="Theme">
+            {(Object.keys(themes) as ThemeId[]).map((t) => (
+              <button key={t} aria-pressed={t === themeId} onClick={() => setThemeId(t)}>{themes[t].label}</button>
+            ))}
+          </div>
+        )}
       </header>
 
       <div ref={dockEl} className="dock">

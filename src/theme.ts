@@ -9,8 +9,11 @@ import '@fontsource-variable/jost';
 import '@fontsource/marcellus';
 import '@fontsource-variable/nunito';
 import '@fontsource-variable/fredoka';
+import '@fontsource-variable/exo-2';
+import '@fontsource/chakra-petch/latin-400.css';
+import '@fontsource/chakra-petch/latin-600.css';
 
-export type ThemeId = 'light' | 'dark' | 'warm';
+export type ThemeId = 'light' | 'dark' | 'warm' | 'spy' | 'neon';
 export type Category = 'fashion' | 'home' | 'food' | 'beauty' | 'leisure';
 export type Zone = 'A' | 'B' | 'C' | 'D';
 
@@ -20,6 +23,7 @@ export interface Theme {
   /** Interface colours */
   ui: {
     background: string;
+    backdrop?: string; // optional: a gradient behind the 3D map
     panel: string;
     raised: string;
     line: string;
@@ -54,6 +58,23 @@ export interface Theme {
     shops: Record<Category, string>;
     sunlight: number; // 0–1
     ambient: number; // 0–1
+    /** Optional: draw see-through blocks with glowing outlines instead of solid ones */
+    hologram?: {
+      line: string; // outline colour
+      lineWidth: number; // px
+      grid: string; // floor grid colour
+      gridSize: number; // m between grid lines
+      fill: number; // how solid the blocks are, 0–1
+    };
+    /** Optional: solid blocks wrapped in glowing bands, with light trails along the walkways */
+    neon?: {
+      light: string; // the bright core of each band
+      glow: string; // the haze around it
+      bands: number; // how many bands up each wall
+      bandWidth: number; // px
+      glowWidth: number; // px
+      trails: string; // light trails on the floor
+    };
   };
   /** Parking zone colours, and the text colour that sits on top of them */
   zones: Record<Zone, string>;
@@ -210,6 +231,109 @@ export const themes: Record<ThemeId, Theme> = {
     zones: { A: '#0b7285', B: '#2f7d32', C: '#c2410c', D: '#b02a6b' },
     onZone: '#ffffff',
   },
+
+  spy: {
+    label: 'Spy',
+    fonts: {
+      heading: '"Chakra Petch", system-ui, sans-serif',
+      body: '"Chakra Petch", system-ui, sans-serif',
+      headingWeight: 600,
+    },
+    ui: {
+      background: '#000000',
+      panel: '#03101a',
+      raised: '#0b2433',
+      line: '#1d4d66',
+      text: '#d6f5ff',
+      textSoft: '#8cc4da',
+    },
+    route: '#ff5a3c',
+    onRoute: '#160300',
+    corners: { button: 2, panel: 3 },
+    shadow: '0 0 0 1px #1d4d66, 0 0 22px rgba(90, 205, 255, 0.18)',
+    model: {
+      wallHeight: 5,
+      shopCorner: 0,
+      shopGap: 0.7,
+      slabThickness: 0.5,
+      slabCorner: 0,
+      pillarHeight: 3.6,
+      routeWidth: 1.1,
+      floor: '#010a11',
+      parkingFloor: '#010a11',
+      slabEdge: '#0a3348',
+      door: '#d6f5ff',
+      core: '#bdefff',
+      planter: '#2b86ab',
+      foliage: '#2b86ab',
+      car: '#4fb4da',
+      bayLine: '#2b86ab',
+      shops: {
+        fashion: '#4cc9f5',
+        home: '#4cc9f5',
+        food: '#4cc9f5',
+        beauty: '#4cc9f5',
+        leisure: '#4cc9f5',
+      },
+      sunlight: 0,
+      ambient: 1,
+      hologram: { line: '#8fe3ff', lineWidth: 1.3, grid: '#0d3c54', gridSize: 4, fill: 0.16 },
+    },
+    zones: { A: '#7fdcff', B: '#7ff0c0', C: '#ffd07a', D: '#c6b0ff' },
+    onZone: '#02101a',
+  },
+
+  neon: {
+    label: 'Neon',
+    fonts: {
+      heading: '"Exo 2 Variable", system-ui, sans-serif',
+      body: '"Exo 2 Variable", system-ui, sans-serif',
+      headingWeight: 650,
+    },
+    ui: {
+      background: '#04203f',
+      backdrop: 'radial-gradient(ellipse at 50% 38%, #17879f 0%, #0a4a72 45%, #04203f 85%)',
+      panel: '#062a4d',
+      raised: '#0d3f69',
+      line: '#1f6590',
+      text: '#eafcff',
+      textSoft: '#a4d8e8',
+    },
+    route: '#ff6fb5',
+    onRoute: '#2a0418',
+    corners: { button: 12, panel: 18 },
+    shadow: '0 0 0 1px #1f6590, 0 6px 26px rgba(80, 225, 255, 0.22)',
+    model: {
+      wallHeight: 5.5,
+      shopCorner: 1.8,
+      shopGap: 0.8,
+      slabThickness: 0.6,
+      slabCorner: 2.5,
+      pillarHeight: 3.6,
+      routeWidth: 1.3,
+      floor: '#07335c',
+      parkingFloor: '#07335c',
+      slabEdge: '#5fe3f5',
+      door: '#d8fbff',
+      core: '#1a7fa6',
+      planter: '#0f527c',
+      foliage: '#2fb5c4',
+      car: '#2a7fa8',
+      bayLine: '#5fd0e6',
+      shops: {
+        fashion: '#0c3f73',
+        home: '#0b4a78',
+        food: '#0d5580',
+        beauty: '#10386b',
+        leisure: '#0a4469',
+      },
+      sunlight: 0.45,
+      ambient: 0.75,
+      neon: { light: '#b8f8ff', glow: '#3fdcf5', bands: 4, bandWidth: 1.5, glowWidth: 7, trails: '#46c9e6' },
+    },
+    zones: { A: '#6fd6ff', B: '#6ff0b4', C: '#ffcf6b', D: '#cdb2ff' },
+    onZone: '#04203f',
+  },
 };
 
 /** Hands the interface values to the stylesheet. */
@@ -217,6 +341,7 @@ export function applyThemeToPage(t: Theme) {
   const s = document.documentElement.style;
   const vars: Record<string, string> = {
     '--bg': t.ui.background,
+    '--backdrop': t.ui.backdrop ?? t.ui.background,
     '--panel': t.ui.panel,
     '--raised': t.ui.raised,
     '--line': t.ui.line,
