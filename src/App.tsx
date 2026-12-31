@@ -57,7 +57,13 @@ export function App() {
     setView(route!.steps[i].level);
   };
   const endRoute = () => { setDest(null); setView(anchorById.get(here)!.level); };
-  const framed = () => (closeUp && route ? route.steps[step].focus : route?.legs.flatMap((l) => l.points));
+  /** The whole route, plus the full destination store so its name stays in view. */
+  const wholeRoute = () => {
+    const [x0, z0, x1, z1] = (dest && shopById.get(dest)?.rect) || [];
+    const store = x0 === undefined ? [] : [{ level: 'shops' as const, x: x0, z: z0! }, { level: 'shops' as const, x: x1!, z: z1! }];
+    return route ? [...route.legs.flatMap((l) => l.points), ...store] : undefined;
+  };
+  const framed = () => (closeUp && route ? route.steps[step].focus : wholeRoute());
 
   const framedNow = useRef(framed);
   framedNow.current = framed;
@@ -162,7 +168,7 @@ export function App() {
             <IconButton label="Rotate map" icon="rotate" onClick={() => scene.current?.rotate()} />
             <IconButton label="Zoom out" icon="minus" onClick={() => scene.current?.zoom(1.35)} />
             <IconButton label="Zoom in" icon="plus" onClick={() => scene.current?.zoom(1 / 1.35)} />
-            <IconButton label="Fit map to screen" icon="fit" onClick={() => { setCloseUp(false); scene.current?.frame(route?.legs.flatMap((l) => l.points)); }} />
+            <IconButton label="Fit map to screen" icon="fit" onClick={() => { setCloseUp(false); scene.current?.frame(wholeRoute()); }} />
           </div>
         </div>
 
