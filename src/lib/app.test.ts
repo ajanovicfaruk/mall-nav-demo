@@ -77,8 +77,8 @@ describe('links and saved parking', () => {
   it('reads /#/at/ID and falls back safely', () => {
     expect(readHash('#/at/atrium')).toEqual({ id: 'atrium', unknown: false });
     expect(readHash('#/at/PILLAR-B3').id).toBe('pillar-b3');
-    expect(readHash('#/at/nope')).toEqual({ id: 'main-entrance', unknown: true });
-    expect(readHash('').unknown).toBe(false);
+    expect(readHash('#/at/nope')).toEqual({ id: 'food-terrace', unknown: true });
+    expect(readHash('')).toEqual({ id: 'food-terrace', unknown: false });
   });
   it('remembers, replaces and forgets the car', () => {
     expect(loadCar()).toBeNull();

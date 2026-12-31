@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
-  anchorById, isParking, LEVEL_NAME, LEVEL_SHORT, LEVELS, MALL_NAME, namedAnchors, pillarById, pillars, shopById, ZONES, type Level,
+  anchorById, DEFAULT_ANCHOR, isParking, LEVEL_NAME, LEVEL_SHORT, LEVELS, MALL_NAME, namedAnchors, pillarById, pillars, shopById, ZONES, type Level,
 } from './data/mall';
 import { findRoute, promoFor } from './lib/route';
 import { searchShops } from './lib/search';
@@ -242,7 +242,7 @@ export function App() {
           </section>
         ) : (
           <section className="panel" aria-label="Start">
-            {badLink && <p className="notice" role="status">That link points to a place we don’t know, so we’ve started you at the main entrance.</p>}
+            {badLink && <p className="notice" role="status">That link points to a place we don’t know, so we’ve started you at {anchorById.get(DEFAULT_ANCHOR)!.name}.</p>}
             <button className="here-row" onClick={() => setSheet('here')}>
               <span><span className="soft">You are here</span><strong>{hereName}</strong></span>
               <span className="link">Change</span>

@@ -108,6 +108,7 @@ export const shops: Shop[] = [
 
 shops.find((p) => p.id === 'oskelind')!.labelShift = 3.5;
 shops.find((p) => p.id === 'sorrelby')!.labelShift = -2;
+shops.find((p) => p.id === 'ironlark')!.labelShift = 4;
 
 // ---- Parking -------------------------------------------------------------
 
@@ -202,7 +203,7 @@ export interface Anchor {
 export const escalatorId = (l: Level, dir: 'up' | 'down') =>
   (l === 'shops' && dir === 'down') || (l === 'parking' && dir === 'up') ? `escalator-${l}` : `escalator-${l}-${dir}`;
 
-/** Shown in "Change start point". Order matters: the first is the default. */
+/** Shown in "Change start point". */
 export const namedAnchors: Anchor[] = [
   { id: 'main-entrance', name: 'Main entrance', level: 'shops', x: 0, z: 37 },
   { id: 'atrium', name: 'Atrium', level: 'shops', x: 0, z: 0 },
@@ -227,7 +228,8 @@ export const anchors: Anchor[] = [
   ...pillars.map((p): Anchor => ({ id: p.id, name: `Pillar ${p.label}`, level: p.level, x: p.x, z: p.z })),
 ];
 
-export const DEFAULT_ANCHOR = namedAnchors[0].id;
+/** Where you start when the link doesn't say. */
+export const DEFAULT_ANCHOR = 'food-terrace';
 export const anchorById = new Map(anchors.map((a) => [a.id, a]));
 export const shopById = new Map(shops.map((p) => [p.id, p]));
 export const pillarById = new Map(pillars.map((p) => [p.id, p]));

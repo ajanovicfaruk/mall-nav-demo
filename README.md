@@ -15,7 +15,8 @@ escalators and bridges, and "Find my car". All stores and offers are invented.
 
 ## Links for QR codes
 
-Add `#/at/` and a place to the address to set "You are here":
+Add `#/at/` and a place to the address to set "You are here"
+(without one, you start at the food terrace on Level 2):
 
 - Places: `main-entrance`, `atrium`, `north-court`, `fashion-gallery` (Level 1), `food-terrace` (Level 2), `bridge-u1`, `bridge-u2`
 - Lifts: `lift-u2`, `lift-u1`, `lift-shops` (ground), `lift-parking` (P1), `lift-p2`, `lift-p3`
