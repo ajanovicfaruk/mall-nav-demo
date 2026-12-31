@@ -4,11 +4,12 @@ import { LineMaterial } from 'three/examples/jsm/lines/LineMaterial.js';
 import { LineSegments2 } from 'three/examples/jsm/lines/LineSegments2.js';
 import { LineSegmentsGeometry } from 'three/examples/jsm/lines/LineSegmentsGeometry.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { anchorById, BAY_ROWS, BAY_Z, ESCALATOR, FOOTPRINT, LIFT, pillarById, pillars, shops, walkways, ZONES, type Level } from '../data/mall';
+import { anchorById, BAY_ROWS, BAY_Z, BRIDGE_WIDTH, ESCALATOR, FOOTPRINT, isParking, LEVEL_NAME, LEVELS, LIFT, pillarById, pillars, shops, walkways, wells, ZONES, type Level } from '../data/mall';
 import type { Pt, Route } from '../lib/route';
 import type { Theme, Zone } from '../theme';
 
-export type View = Level | 'both';
+/** One floor, or several floating above each other. */
+export type View = Level | 'stack';
 export interface Overlay {
   here: string;
   dest: string | null;
@@ -18,9 +19,12 @@ export interface Overlay {
 }
 interface Label {
   el: HTMLElement;
+  /** Position on its own floor; the floor's height is added when drawing */
   pos: THREE.Vector3;
   priority: number;
   level: Level;
+  /** Hidden while all floors are on show, to keep that view readable */
+  detail: boolean;
   target?: string;
   w: number;
   h: number;
@@ -28,16 +32,16 @@ interface Label {
   dy: number;
 }
 
-/** Vertical distance between the two levels in the "Both" view (m). */
-const GAP = 62;
-const LEVELS: Level[] = ['shops', 'parking'];
+/** Vertical distance between floors in the stacked view (m): fewer floors float further apart. */
+const gapFor = (floors: number) => (floors <= 2 ? 62 : floors === 3 ? 42 : 26);
 
 export class MallScene {
   private renderer: THREE.WebGLRenderer;
   private scene = new THREE.Scene();
   private camera = new THREE.PerspectiveCamera(32, 1, 5, 1400);
   private controls: MapControls;
-  private levels: Record<Level, THREE.Group> = { shops: new THREE.Group(), parking: new THREE.Group() };
+  private levels = Object.fromEntries(LEVELS.map((l) => [l, new THREE.Group()])) as Record<Level, THREE.Group>;
+  private stack: Level[] = LEVELS;
   private overlayGroup = new THREE.Group();
   private sun = new THREE.DirectionalLight('#fff', 1);
   private ambient = new THREE.HemisphereLight('#fff', '#dcdcdc', 1);
@@ -68,7 +72,7 @@ export class MallScene {
     this.sun.shadow.radius = 4;
     this.sun.shadow.normalBias = 0.15;
     Object.assign(this.sun.shadow.camera, { left: -58, right: 58, top: 58, bottom: -58, near: 1, far: 260 });
-    this.scene.add(this.sun, this.sun.target, this.ambient, this.levels.shops, this.levels.parking, this.overlayGroup);
+    this.scene.add(this.sun, this.sun.target, this.ambient, ...Object.values(this.levels), this.overlayGroup);
 
     this.controls = new MapControls(this.camera, this.renderer.domElement);
     Object.assign(this.controls, { enableDamping: true, dampingFactor: 0.12, minDistance: 25, maxDistance: 900, maxPolarAngle: 1.25, zoomSpeed: 1.2 });
@@ -91,7 +95,7 @@ export class MallScene {
     this.abort.abort();
     this.resizer.disconnect();
     this.controls.dispose();
-    [this.levels.shops, this.levels.parking, this.overlayGroup].forEach(clear);
+    [...Object.values(this.levels), this.overlayGroup].forEach(clear);
     this.renderer.dispose();
     this.renderer.domElement.remove();
     this.labelHost.replaceChildren();
@@ -106,16 +110,20 @@ export class MallScene {
     this.labels.forEach((l) => l.el.remove());
     this.labels = [];
     this.shopMeshes.clear();
-    clear(this.levels.shops);
-    clear(this.levels.parking);
-    this.buildShops();
-    this.buildParking();
+    for (const l of LEVELS) {
+      clear(this.levels[l]);
+      if (isParking(l)) this.buildParking(l);
+      else this.buildShops(l);
+      this.label(this.labels, l, LEVEL_NAME[l], 'floor', new THREE.Vector3(-FOOTPRINT.w / 2 + 6, 1, FOOTPRINT.d / 2 - 2), 40, `level:${l}`);
+    }
     this.placeLevels();
     this.buildOverlay();
   }
 
-  setView(v: View) {
+  /** `stack` lists the floors to show in the stacked view. */
+  setView(v: View, stack: Level[]) {
     this.view = v;
+    this.stack = stack;
     this.placeLevels();
     this.buildOverlay();
   }
@@ -133,20 +141,20 @@ export class MallScene {
   /** Frames the current view, or the given points if there are any on show. */
   frame(points?: Pt[], animate = true) {
     const { w, d } = FOOTPRINT;
-    let pts = (points ?? []).filter((p) => this.view === 'both' || p.level === this.view).map((p) => this.at(p.level, p.x, 0, p.z));
+    let pts = (points ?? []).filter((p) => this.view === 'stack' || p.level === this.view).map((p) => this.at(p.level, p.x, 0, p.z));
     let margin = 1.12;
-    if (!pts.length || this.view === 'both') {
+    if (!pts.length || this.view === 'stack') {
       margin = 1.01;
-      pts = LEVELS.filter((l) => this.view === 'both' || l === this.view).flatMap((l) =>
-        [[-1, -1, 1], [1, -1, 1], [-1, 1, 0], [1, 1, 0]].map(([x, z, top]) => this.at(l, (x * w) / 2, l === 'shops' ? top * this.theme.model.wallHeight : 0, (z * d) / 2)));
+      pts = LEVELS.filter((l) => this.levels[l].visible).flatMap((l) =>
+        [[-1, -1, 1], [1, -1, 1], [-1, 1, 0], [1, 1, 0]].map(([x, z, top]) => this.at(l, (x * w) / 2, isParking(l) ? 0 : top * this.theme.model.wallHeight, (z * d) / 2)));
     }
     const box = new THREE.Box3().setFromPoints(pts);
     if (box.getSize(new THREE.Vector3()).length() < 34) box.expandByVector(new THREE.Vector3(13, 0, 13));
     const { min, max } = box;
     const corners = [min.x, max.x].flatMap((x) => [min.y, max.y].flatMap((y) => [min.z, max.z].map((z) => new THREE.Vector3(x, y, z))));
     const target = box.getCenter(new THREE.Vector3());
-    const tilt = this.view === 'both' ? 1.02 : 0.62;
-    const turn = this.view === 'both' ? 0.32 : 0;
+    const tilt = this.view !== 'stack' ? 0.62 : this.stack.length > 2 ? 1.18 : 1.02;
+    const turn = this.view === 'stack' ? 0.32 : 0;
     const dir = new THREE.Vector3(Math.sin(turn) * Math.sin(tilt), Math.cos(tilt), Math.cos(turn) * Math.sin(tilt));
 
     // Move back until everything fits in the part of the screen not covered by panels,
@@ -176,7 +184,7 @@ export class MallScene {
       dist = THREE.MathUtils.clamp(dist * needed * margin, 40, 880);
     }
     // Panning needs the look-at point on the floor; slide along the view line to reach it.
-    if (this.view !== 'both') {
+    if (this.view !== 'stack') {
       const k = target.y / dir.y;
       target.addScaledVector(dir, -k);
       dist += k;
@@ -278,8 +286,7 @@ export class MallScene {
     const x = cx - r.left, y = cy - r.top;
     for (const l of [...this.overlayLabels, ...this.labels]) {
       if (!l.target || l.el.dataset.show !== '1') continue;
-      const p = this.toScreen(l.pos);
-      p.y += l.dy;
+      const p = this.toScreen(l);
       if (Math.abs(p.x - x) < Math.max(l.w / 2, 20) && Math.abs(p.y - y) < Math.max(l.h / 2, 18)) return this.onPick(l.target);
     }
     const ray = new THREE.Raycaster();
@@ -287,10 +294,13 @@ export class MallScene {
     const groups = LEVELS.map((l) => this.levels[l]).filter((g) => g.visible);
     const hit = ray.intersectObjects(groups, true)[0];
     if (!hit) return;
+    const level = LEVELS.find((l) => { let o: THREE.Object3D | null = hit.object; while (o && o !== this.levels[l]) o = o.parent; return !!o; })!;
+    // With several floors on show, a tap opens the floor.
+    if (this.view === 'stack') return this.onPick(`level:${level}`);
     if (hit.object.userData.id) return this.onPick(hit.object.userData.id);
     // Pillars are slim, so accept a tap on the floor close to one.
-    if (this.levels.parking.visible && hit.point.y < this.levels.parking.position.y + 4) {
-      const near = pillars.map((p) => ({ p, d: Math.hypot(p.x - hit.point.x, p.z - hit.point.z) })).sort((a, b) => a.d - b.d)[0];
+    if (isParking(level)) {
+      const near = pillars.filter((p) => p.level === level).map((p) => ({ p, d: Math.hypot(p.x - hit.point.x, p.z - hit.point.z) })).sort((a, b) => a.d - b.d)[0];
       if (near.d < 3) this.onPick(near.p.id);
     }
   }
@@ -303,24 +313,24 @@ export class MallScene {
     el.textContent = text;
     if (colour) el.style.setProperty('--c', colour);
     this.labelHost.appendChild(el);
-    list.push({ el, pos, priority, level, target, w: 0, h: 0, dy: cls === 'here' ? 26 : 0 });
+    list.push({ el, pos, priority, level, detail: list === this.labels && cls !== 'floor', target, w: 0, h: 0, dy: cls === 'here' ? 26 : 0 });
   }
 
-  private toScreen(v: THREE.Vector3) {
-    const p = v.clone().project(this.camera);
-    return { x: ((p.x + 1) / 2) * this.host.clientWidth, y: ((1 - p.y) / 2) * this.host.clientHeight, z: p.z };
+  private toScreen(l: Label) {
+    const p = l.pos.clone().setY(l.pos.y + this.levels[l.level].position.y).project(this.camera);
+    return { x: ((p.x + 1) / 2) * this.host.clientWidth, y: ((1 - p.y) / 2) * this.host.clientHeight + l.dy, z: p.z };
   }
 
   /** Puts labels on screen, most important first, and hides any that would overlap. */
   private placeLabels() {
     const all = [...this.overlayLabels, ...this.labels].sort((a, b) => b.priority - a.priority);
     for (const l of all) if (!l.w) { l.w = l.el.offsetWidth; l.h = l.el.offsetHeight; }
+    const crowded = this.view === 'stack' && this.stack.length > 2;
     const taken: [number, number, number, number][] = [];
     for (const l of all) {
-      let show = this.levels[l.level].visible;
+      let show = this.levels[l.level].visible && !(crowded && l.detail) && (this.view === 'stack' || !l.el.classList.contains('floor'));
       if (show) {
-        const p = this.toScreen(l.pos);
-        p.y += l.dy;
+        const p = this.toScreen(l);
         const b: [number, number, number, number] = [p.x - l.w / 2 - 1, p.y - l.h / 2, p.x + l.w / 2 + 1, p.y + l.h / 2];
         show = p.z < 1 && b[2] > 0 && b[0] < this.host.clientWidth && b[3] > 0 && b[1] < this.host.clientHeight &&
           !taken.some((t) => b[0] < t[2] && b[2] > t[0] && b[1] < t[3] && b[3] > t[1]);
@@ -342,10 +352,13 @@ export class MallScene {
   // ---- Building the model ---------------------------------------------------------
 
   private placeLevels() {
-    this.levels.shops.visible = this.view !== 'parking';
-    this.levels.parking.visible = this.view !== 'shops';
-    this.levels.parking.position.y = this.view === 'both' ? -GAP : 0;
-    this.labels.forEach((l) => { if (l.level === 'parking') l.pos.y = (l.pos.y > -GAP / 2 ? l.pos.y : l.pos.y + GAP) + this.levels.parking.position.y; });
+    const floors = this.view === 'stack' ? LEVELS.filter((l) => this.stack.includes(l)) : [this.view];
+    for (const l of LEVELS) {
+      this.levels[l].visible = floors.includes(l);
+      this.levels[l].position.y = -Math.max(0, floors.indexOf(l)) * gapFor(floors.length);
+    }
+    // One floor's shadow falling on the next would only confuse.
+    this.sun.castShadow = this.view !== 'stack';
     this.renderer.shadowMap.needsUpdate = true;
     this.dirty = true;
   }
@@ -381,14 +394,19 @@ export class MallScene {
     return lines;
   }
 
-  private slab(level: Level, colour: string, hole: boolean) {
+  private slab(level: Level, colour: string) {
     const { model: m } = this.theme;
     const { w, d } = FOOTPRINT;
     const e = 1.2; // the slab runs slightly past the shops
     const shape = roundedRect(-w / 2 - e, -d / 2 - e, w / 2 + e, d / 2 + e, m.slabCorner);
-    if (hole) {
-      const h = ESCALATOR;
+    const holes = level === LEVELS[LEVELS.length - 1] ? [] : [ESCALATOR];
+    // A well is two openings with the bridge left standing between them.
+    for (const o of wells[level] ?? []) {
+      holes.push({ ...o, z1: o.bridge - BRIDGE_WIDTH / 2 }, { ...o, z0: o.bridge + BRIDGE_WIDTH / 2 });
+    }
+    for (const h of holes) {
       shape.holes.push(new THREE.Path([[h.x0, h.z0], [h.x1, h.z0], [h.x1, h.z1], [h.x0, h.z1]].map(([x, z]) => new THREE.Vector2(x, z))));
+      if (h !== ESCALATOR) this.railing(level, h);
     }
     const geo = extrude(shape, m.slabThickness, -m.slabThickness);
     const mesh = new THREE.Mesh(geo, [new THREE.MeshLambertMaterial({ color: colour }), new THREE.MeshLambertMaterial({ color: m.slabEdge })]);
@@ -397,9 +415,19 @@ export class MallScene {
     const holo = m.hologram;
     if (holo) {
       const pts: number[] = [];
+      const open = wells[level] ?? [];
       const step = holo.gridSize;
-      for (let x = Math.ceil(-w / 2 / step) * step; x <= w / 2; x += step) pts.push(x, 0.02, -d / 2 - e, x, 0.02, d / 2 + e);
-      for (let z = Math.ceil(-d / 2 / step) * step; z <= d / 2; z += step) pts.push(-w / 2 - e, 0.02, z, w / 2 + e, 0.02, z);
+      for (let x = Math.ceil(-w / 2 / step) * step; x <= w / 2; x += step) {
+        // The grid stops at the edge of a well
+        let z = -d / 2 - e;
+        for (const o of open) if (x > o.x0 && x < o.x1) { pts.push(x, 0.02, z, x, 0.02, o.z0); z = o.z1; }
+        pts.push(x, 0.02, z, x, 0.02, d / 2 + e);
+      }
+      for (let z = Math.ceil(-d / 2 / step) * step; z <= d / 2; z += step) {
+        const o = open.find((q) => z > q.z0 && z < q.z1);
+        if (o) pts.push(-w / 2 - e, 0.02, z, o.x0, 0.02, z, o.x1, 0.02, z, w / 2 + e, 0.02, z);
+        else pts.push(-w / 2 - e, 0.02, z, w / 2 + e, 0.02, z);
+      }
       const grid = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
       this.levels[level].add(this.outline(grid, holo.grid, 1), this.outline(new THREE.EdgesGeometry(geo, 20), holo.line, holo.lineWidth * 1.4));
     }
@@ -434,12 +462,21 @@ export class MallScene {
     this.levels[level].add(this.outline(line(), n.glow, n.glowWidth, 0.1), this.outline(line(), n.trails, 0.9, 0.6));
   }
 
-  private buildShops() {
-    const g = this.levels.shops;
+  /** Waist-high balustrade around an opening. */
+  private railing(level: Level, h: { x0: number; x1: number; z0: number; z1: number }) {
+    const { core } = this.theme.model;
+    const g = this.levels[level];
+    const lx = h.x1 - h.x0, lz = h.z1 - h.z0, cx = (h.x0 + h.x1) / 2, cz = (h.z0 + h.z1) / 2;
+    for (const z of [h.z0, h.z1]) this.mesh(new THREE.BoxGeometry(lx, 1.1, 0.18), core, g).position.set(cx, 0.55, z);
+    for (const x of [h.x0, h.x1]) this.mesh(new THREE.BoxGeometry(0.18, 1.1, lz), core, g).position.set(x, 0.55, cz);
+  }
+
+  private buildShops(level: Level) {
+    const g = this.levels[level];
     const { model: m } = this.theme;
-    this.slab('shops', m.floor, true);
-    this.trails('shops');
-    for (const p of shops) {
+    this.slab(level, m.floor);
+    this.trails(level);
+    for (const p of shops.filter((q) => q.level === level)) {
       const [x0, z0, x1, z1] = p.rect;
       const k = m.shopGap / 2;
       const plan = roundedRect(x0 + k, z0 + k, x1 - k, z1 - k, m.shopCorner);
@@ -456,9 +493,10 @@ export class MallScene {
       else door.position.z += p.door[1] === z0 ? inward : -inward;
       door.userData.id = p.id;
       const area = (x1 - x0) * (z1 - z0);
-      this.label(this.labels, 'shops', x1 - x0 < 15 ? p.name.replace(/ (?=\S+$)/, '\n') : p.name, 'shop', new THREE.Vector3((x0 + x1) / 2, m.wallHeight, (z0 + z1) / 2 + (p.labelShift ?? 0)), 10 + area / 100, p.id);
+      this.label(this.labels, level, x1 - x0 < 15 ? p.name.replace(/ (?=\S+$)/, '\n') : p.name, 'shop', new THREE.Vector3((x0 + x1) / 2, m.wallHeight, (z0 + z1) / 2 + (p.labelShift ?? 0)), 10 + area / 100, p.id);
     }
-    this.buildCore('shops');
+    this.buildCore(level);
+    for (const o of wells[level] ?? []) this.label(this.labels, level, 'Bridge', 'core', new THREE.Vector3(0, 0.5, o.bridge), 7);
     // Planters in the wide walkways
     for (const [x, z] of [[-13, -12], [13, -8], [-13, 11], [13, 18], [-6, -27.2], [6.5, 27]] as const) this.planter(g, x, z);
   }
@@ -481,12 +519,13 @@ export class MallScene {
     this.mesh(new THREE.BoxGeometry(2.2, 2.4, 0.2), m.door, g, false).position.set(LIFT.x, 1.2, LIFT.z + s / 2 + 0.05);
     this.label(this.labels, level, 'Lift', 'core', new THREE.Vector3(LIFT.x, h, LIFT.z), 9, `lift-${level}`);
 
-    // Two inclined flights: sinking through the floor on Shops, rising on Parking.
+    // Stacked flights: one pair sinks through the floor, the pair above it rises to the next.
     const e = ESCALATOR;
     const run = e.x1 - e.x0, drop = 4.2;
     const slope = Math.atan2(drop, run), length = Math.hypot(drop, run);
-    for (const z of [e.z0 + 1, e.z1 - 1]) {
-      const y = level === 'shops' ? -drop / 2 : drop / 2;
+    const i = LEVELS.indexOf(level);
+    const flights = [...(i < LEVELS.length - 1 ? [-drop / 2] : []), ...(i > 0 ? [drop / 2] : [])];
+    for (const y of flights) for (const z of [e.z0 + 1, e.z1 - 1]) {
       const flight = new THREE.Group();
       flight.position.set(0, y, z);
       flight.rotation.z = slope;
@@ -498,32 +537,35 @@ export class MallScene {
       flight.add(treads);
       g.add(flight);
     }
-    this.label(this.labels, level, 'Escalators', 'core', new THREE.Vector3(0, level === 'shops' ? 0.5 : 3, 4), 8, `escalator-${level}`);
+    this.label(this.labels, level, 'Escalators', 'core', new THREE.Vector3(0, i > 0 ? 3 : 0.5, 4), 8);
   }
 
-  private buildParking() {
-    const g = this.levels.parking;
+  private buildParking(level: Level) {
+    const g = this.levels[level];
+    const zonesHere = ZONES.filter((q) => q.level === level);
     const { model: m, zones } = this.theme;
-    this.slab('parking', m.parkingFloor, false);
-    this.trails('parking');
+    this.slab(level, m.parkingFloor);
+    this.trails(level);
 
     const lines: THREE.BufferGeometry[] = [];
     const bayTint: Record<Zone, THREE.BufferGeometry[]> = { A: [], B: [], C: [], D: [] };
     const cars: THREE.Matrix4[] = [];
-    let seed = 7;
+    let seed = 7 + LEVELS.indexOf(level) * 31;
+    // Fuller near the shops, emptier further down
+    const full = [0.62, 0.42, 0.22][LEVELS.indexOf(level) - LEVELS.indexOf('parking')];
     const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
     const zLen = BAY_Z.count * BAY_Z.width;
-    for (const q of ZONES) {
+    for (const q of zonesHere) {
       for (const [a, b] of BAY_ROWS) {
         const cx = (q.sx * (a + b)) / 2, cz = q.sz * (BAY_Z.start + zLen / 2);
-        bayTint[q.id].push(new THREE.BoxGeometry(b - a, 0.06, zLen).translate(cx, 0.03, cz));
+        bayTint[q.colour].push(new THREE.BoxGeometry(b - a, 0.06, zLen).translate(cx, 0.03, cz));
         for (let i = 0; i <= BAY_Z.count; i++) lines.push(new THREE.BoxGeometry(b - a - 0.3, 0.05, 0.14).translate(cx, 0.08, q.sz * (BAY_Z.start + i * BAY_Z.width)));
-        for (let i = 0; i < BAY_Z.count; i++) if (rnd() < 0.42) cars.push(new THREE.Matrix4().makeTranslation(cx, 0, q.sz * (BAY_Z.start + (i + 0.5) * BAY_Z.width)));
+        for (let i = 0; i < BAY_Z.count; i++) if (rnd() < full) cars.push(new THREE.Matrix4().makeTranslation(cx, 0, q.sz * (BAY_Z.start + (i + 0.5) * BAY_Z.width)));
       }
       // Tinted floor: the zone colour softened towards the floor colour
-      const tint = new THREE.Color(m.parkingFloor).lerp(new THREE.Color(zones[q.id]), 0.38);
-      this.mesh(mergeGeometries(bayTint[q.id]), `#${tint.getHexString()}`, g, false);
-      this.label(this.labels, 'parking', q.name, 'zone', new THREE.Vector3(q.sx * 24, 0.5, q.sz * 6), 20, undefined, zones[q.id]);
+      const tint = new THREE.Color(m.parkingFloor).lerp(new THREE.Color(zones[q.colour]), 0.38);
+      this.mesh(mergeGeometries(bayTint[q.colour]), `#${tint.getHexString()}`, g, false);
+      this.label(this.labels, level, q.name, 'zone', new THREE.Vector3(q.sx * 24, 0.5, q.sz * 6), 20, undefined, zones[q.colour]);
     }
     this.mesh(mergeGeometries(lines), m.bayLine, g, false);
 
@@ -540,13 +582,13 @@ export class MallScene {
       body.geometry.dispose(); cabin.geometry.dispose();
     } else g.add(body, cabin);
 
-    for (const p of pillars) {
-      const col = this.mesh(new THREE.BoxGeometry(1, m.pillarHeight, 1), zones[p.zone], g);
+    for (const p of pillars.filter((q) => q.level === level)) {
+      const col = this.mesh(new THREE.BoxGeometry(1, m.pillarHeight, 1), zones[p.colour], g);
       col.position.set(p.x, m.pillarHeight / 2, p.z);
       col.userData.id = p.id;
-      this.label(this.labels, 'parking', p.label, 'pillar', new THREE.Vector3(p.x, m.pillarHeight + 0.6, p.z), 12, p.id, zones[p.zone]);
+      this.label(this.labels, level, p.label, 'pillar', new THREE.Vector3(p.x, m.pillarHeight + 0.6, p.z), 12, p.id, zones[p.colour]);
     }
-    this.buildCore('parking');
+    this.buildCore(level);
   }
 
   // ---- Route and markers -------------------------------------------------------------
@@ -586,7 +628,7 @@ export class MallScene {
           if (n) parts.push(new THREE.BoxGeometry(Math.abs(n.x - p.x) || w, 0.3, Math.abs(n.z - p.z) || w).translate((p.x + n.x) / 2, y, (p.z + n.z) / 2));
         });
       }
-      if (this.view === 'both') {
+      if (this.view === 'stack') {
         for (let i = 1; i < route.legs.length; i++) {
           const a = route.legs[i - 1].points.at(-1)!, b = route.legs[i].points[0];
           const from = this.at(a.level, a.x, 0.25, a.z), to = this.at(b.level, b.x, 0.25, b.z);
@@ -621,8 +663,8 @@ export class MallScene {
       }
       const shop = shops.find((q) => q.id === id);
       const pos = shop && !pin
-        ? this.at('shops', (shop.rect[0] + shop.rect[2]) / 2, t.model.wallHeight, (shop.rect[1] + shop.rect[3]) / 2)
-        : p.setY(p.y + (pillarById.has(id) ? t.model.pillarHeight + 0.6 : y));
+        ? new THREE.Vector3((shop.rect[0] + shop.rect[2]) / 2, t.model.wallHeight, (shop.rect[1] + shop.rect[3]) / 2)
+        : new THREE.Vector3(a.x, pillarById.has(id) ? t.model.pillarHeight + 0.6 : y, a.z);
       this.label(this.overlayLabels, a.level, text, cls, pos, priority, shop || pillarById.has(id) ? id : undefined);
     };
     mark(here, 'You are here', 'here', 100, true);

@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
-  anchorById, CATEGORY_NAME, LEVEL_NAME, MALL_NAME, namedAnchors, pillarById, pillars, shopById, ZONES, type Level,
+  anchorById, isParking, LEVEL_NAME, LEVEL_SHORT, LEVELS, MALL_NAME, namedAnchors, pillarById, pillars, shopById, ZONES, type Level,
 } from './data/mall';
 import { findRoute, promoFor } from './lib/route';
 import { searchShops } from './lib/search';
 import { loadCar, loadTheme, readHash, saveCar, saveTheme } from './lib/storage';
 import { MallScene, type View } from './map/MallScene';
-import { applyThemeToPage, themes, type ThemeId, type Zone } from './theme';
+import { applyThemeToPage, themes, type ThemeId } from './theme';
 
 type Sheet = 'search' | 'car' | 'here' | null;
 
@@ -47,9 +47,11 @@ export function App() {
     setAllSteps(false);
     setStep(0);
     setCloseUp(false);
-    setView(r && r.legs.length > 1 ? 'both' : anchorById.get(id)!.level);
+    setView(r && r.legs.length > 1 ? 'stack' : anchorById.get(id)!.level);
   }, [here]);
 
+  // A route across floors stacks just the floors it uses; otherwise all of them.
+  const stack = useMemo(() => (route && route.legs.length > 1 ? route.legs.map((l) => l.level) : LEVELS), [route]);
   const changeView = (v: View) => { setCloseUp(false); setView(v); };
   const showStep = (i: number) => {
     setStep(i);
@@ -58,27 +60,30 @@ export function App() {
     setView(route!.steps[i].level);
   };
   const endRoute = () => { setDest(null); setView(anchorById.get(here)!.level); };
-  /** The whole route, plus the full destination store so its name stays in view. */
-  const wholeRoute = () => {
-    const [x0, z0, x1, z1] = (dest && shopById.get(dest)?.rect) || [];
-    const store = x0 === undefined ? [] : [{ level: 'shops' as const, x: x0, z: z0! }, { level: 'shops' as const, x: x1!, z: z1! }];
-    return route ? [...route.legs.flatMap((l) => l.points), ...store] : undefined;
-  };
-  const framed = () => (closeUp && route ? route.steps[step].focus : wholeRoute());
+  /** The whole route, plus the full stores at either end so their names stay in view. */
+  const wholeRoute = () => route && [
+    ...route.legs.flatMap((l) => l.points),
+    ...[here, dest!].flatMap((id) => {
+      const p = shopById.get(id);
+      return p ? [{ level: p.level, x: p.rect[0], z: p.rect[1] }, { level: p.level, x: p.rect[2], z: p.rect[3] }] : [];
+    }),
+  ];
+  const framed = () => (closeUp && route ? route.steps[step].focus : wholeRoute() ?? undefined);
 
   const framedNow = useRef(framed);
   framedNow.current = framed;
   /** Screen area covered by the bar and panels, so the map is framed in what is left. */
   const insets = () => {
     const top = topEl.current!.offsetHeight, dock = dockEl.current!;
-    if (innerWidth >= 700) return { top, bottom: 40, left: dock.offsetWidth + 10 };
-    return { top: top + (view === 'both' ? 14 : 0), bottom: dock.offsetHeight + (view === 'both' ? -40 : 24), left: 0 };
+    if (innerWidth >= 700) return { top, bottom: innerHeight <= 480 ? 90 : 40, left: dock.offsetWidth + 10 };
+    return { top: top + (view === 'stack' ? 14 : 0), bottom: dock.offsetHeight + (view === 'stack' && !route ? -20 : 28), left: 0 };
   };
 
   // Tapping something on the map
   const onPick = useRef((_: string) => {});
   onPick.current = (id) => {
-    if (shopById.has(id)) goTo(id);
+    if (id.startsWith('level:')) changeView(id.slice(6) as Level);
+    else if (shopById.has(id)) goTo(id);
     else if (pillarById.has(id)) {
       if (id === car) goTo(id);
       else { setPick(id); setSheet('car'); }
@@ -102,7 +107,7 @@ export function App() {
     scene.current?.setTheme(themes[themeId]);
   }, [themeId]);
 
-  useEffect(() => { scene.current?.setView(view); }, [view]);
+  useEffect(() => { scene.current?.setView(view, stack); }, [view, stack]);
   useEffect(() => {
     scene.current?.setOverlay({ here, dest, route, car, promo: promo?.id ?? null });
   }, [here, dest, route, car, promo]);
@@ -113,7 +118,7 @@ export function App() {
     if (!s) return;
     s.setInsets(insets());
     s.frame(framed());
-  }, [view, route, allSteps, promo, themeId, themesOpen, step, closeUp]);
+  }, [view, stack, route, allSteps, promo, themeId, themesOpen, step, closeUp]);
 
   useEffect(() => {
     let w = innerWidth;
@@ -167,17 +172,22 @@ export function App() {
 
       <div ref={dockEl} className="dock">
         <div className="tools">
-          <div className="segment levels" role="group" aria-label="Level">
-            {(['shops', 'parking', 'both'] as View[]).map((v) => (
-              <button key={v} aria-pressed={v === view} onClick={() => changeView(v)}>{v === 'both' ? 'Both' : LEVEL_NAME[v]}</button>
-            ))}
-          </div>
+          <p className="floor-name" aria-live="polite">{view !== 'stack' ? LEVEL_NAME[view] : stack === LEVELS ? 'All floors' : 'Your route'}</p>
           <div className="camera" role="group" aria-label="Map controls">
             <IconButton label="Rotate map" icon="rotate" onClick={() => scene.current?.rotate()} />
             <IconButton label="Zoom out" icon="minus" onClick={() => scene.current?.zoom(1.35)} />
             <IconButton label="Zoom in" icon="plus" onClick={() => scene.current?.zoom(1 / 1.35)} />
-            <IconButton label="Fit map to screen" icon="fit" onClick={() => { setCloseUp(false); scene.current?.frame(wholeRoute()); }} />
+            <IconButton label="Fit map to screen" icon="fit" onClick={() => { setCloseUp(false); scene.current?.frame(wholeRoute() ?? undefined); }} />
           </div>
+        </div>
+        <div className="segment levels" role="group" aria-label="Floor">
+          {[...LEVELS].reverse().map((l) => (
+            <button key={l} aria-label={LEVEL_NAME[l]} aria-pressed={l === view} onClick={() => changeView(l)}
+              className={route?.legs.some((g) => g.level === l) ? 'on-route' : undefined}>{LEVEL_SHORT[l]}</button>
+          ))}
+          <button aria-label="All floors" aria-pressed={view === 'stack'} onClick={() => changeView('stack')}>
+            {stack === LEVELS ? 'All' : 'Route'}
+          </button>
         </div>
 
         {promo && !allSteps && (
@@ -254,13 +264,13 @@ export function App() {
         />
       )}
       {sheet === 'here' && (
-        <SheetFrame title="Where are you?" onClose={() => setSheet(null)}>
+        <SheetFrame title="Where are you?" onClose={() => setSheet(null)} tall>
           <p className="soft pad">In the real mall, scanning a QR code on a sign would set this for you.</p>
-          <ul className="list">
+          <ul className="list scroll">
             {namedAnchors.map((a) => (
               <li key={a.id}>
                 <button aria-current={a.id === here} onClick={() => { location.hash = `/at/${a.id}`; setSheet(null); }}>
-                  <strong>{a.name}</strong><span className="soft">{a.id === here ? 'You are here' : LEVEL_NAME[a.level as Level]}</span>
+                  <strong>{a.name}</strong><span className="soft">{a.id === here ? 'You are here' : LEVEL_NAME[a.level]}</span>
                 </button>
               </li>
             ))}
@@ -304,7 +314,7 @@ function SearchSheet({ onClose, onChoose }: { onClose: () => void; onChoose: (id
           {results.map((p) => (
             <li key={p.id}>
               <button onClick={() => onChoose(p.id)}>
-                <strong>{p.name}</strong><span className="soft">{p.sells}, {CATEGORY_NAME[p.category].toLowerCase()}</span>
+                <strong>{p.name}</strong><span className="soft">{p.sells}, {LEVEL_NAME[p.level]}</span>
               </button>
             </li>
           ))}
@@ -319,15 +329,16 @@ function CarSheet({ car, pick, setPick, onSave, onRoute, onClose }: {
   onSave: (id: string | null) => void; onRoute: (id: string) => void; onClose: () => void;
 }) {
   const [changing, setChanging] = useState(false);
-  const [zone, setZone] = useState<Zone>(pillarById.get(pick ?? car ?? '')?.zone ?? 'A');
+  const [zone, setZone] = useState(pillarById.get(pick ?? car ?? '')?.zone ?? 'A');
+  const level = ZONES.find((z) => z.id === zone)!.level;
 
   if (car && !changing && (!pick || pick === car)) {
     const p = pillarById.get(car)!;
     return (
       <SheetFrame title="Find my car" onClose={onClose}>
         <div className="saved">
-          <span className="plate" style={{ background: `var(--zone-${p.zone})` }}>{p.label}</span>
-          <p><strong>Your car is at pillar {p.label}</strong><br /><span className="soft">Zone {p.zone}, parking level. Saved on this phone.</span></p>
+          <span className="plate" style={{ background: `var(--zone-${p.colour})` }}>{p.label}</span>
+          <p><strong>Your car is at pillar {p.label}</strong><br /><span className="soft">Zone {p.zone}, {LEVEL_NAME[p.level]}. Saved on this phone.</span></p>
         </div>
         <button className="button primary" onClick={() => onRoute(car)}>Show the way to my car</button>
         <div className="pair">
@@ -340,10 +351,16 @@ function CarSheet({ car, pick, setPick, onSave, onRoute, onClose }: {
   const label = pick && pillarById.get(pick)!.label;
   return (
     <SheetFrame title="Where did you park?" onClose={onClose}>
-      <p className="soft pad">Choose your zone colour, then the number on the nearest pillar.</p>
+      <p className="soft pad">Choose your floor and zone, then the number on the nearest pillar.</p>
+      <div className="grid" role="group" aria-label="Parking floor">
+        {LEVELS.filter(isParking).map((l) => (
+          <button key={l} aria-label={LEVEL_NAME[l]} aria-pressed={l === level}
+            onClick={() => { if (l !== level) { setZone(ZONES.find((z) => z.level === l)!.id); setPick(null); } }}>{LEVEL_SHORT[l]}</button>
+        ))}
+      </div>
       <div className="grid zones" role="group" aria-label="Zone">
-        {ZONES.map((z) => (
-          <button key={z.id} aria-pressed={z.id === zone} style={{ background: `var(--zone-${z.id})` }}
+        {ZONES.filter((z) => z.level === level).map((z) => (
+          <button key={z.id} aria-pressed={z.id === zone} style={{ background: `var(--zone-${z.colour})` }}
             onClick={() => { setZone(z.id); if (pick && pillarById.get(pick)!.zone !== z.id) setPick(null); }}>{z.id}</button>
         ))}
       </div>
