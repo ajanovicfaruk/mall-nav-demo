@@ -4,7 +4,7 @@ import { LineMaterial } from 'three/examples/jsm/lines/LineMaterial.js';
 import { LineSegments2 } from 'three/examples/jsm/lines/LineSegments2.js';
 import { LineSegmentsGeometry } from 'three/examples/jsm/lines/LineSegmentsGeometry.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { anchorById, BAY_ROWS, BAY_Z, ESCALATOR, FOOTPRINT, LIFT, pillarById, pillars, shops, ZONES, type Level } from '../data/mall';
+import { anchorById, BAY_ROWS, BAY_Z, ESCALATOR, FOOTPRINT, LIFT, pillarById, pillars, shops, walkways, ZONES, type Level } from '../data/mall';
 import type { Pt, Route } from '../lib/route';
 import type { Theme, Zone } from '../theme';
 
@@ -138,7 +138,7 @@ export class MallScene {
     if (!pts.length || this.view === 'both') {
       margin = 1.03;
       pts = LEVELS.filter((l) => this.view === 'both' || l === this.view).flatMap((l) =>
-        [[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([x, z]) => this.at(l, (x * w) / 2, 0, (z * d) / 2)));
+        [[-1, -1, 1], [1, -1, 1], [-1, 1, 0], [1, 1, 0]].map(([x, z, top]) => this.at(l, (x * w) / 2, l === 'shops' ? top * this.theme.model.wallHeight : 0, (z * d) / 2)));
     }
     const box = new THREE.Box3().setFromPoints(pts);
     if (box.getSize(new THREE.Vector3()).length() < 34) box.expandByVector(new THREE.Vector3(13, 0, 13));
@@ -360,6 +360,7 @@ export class MallScene {
     m.castShadow = cast && !holo;
     m.receiveShadow = !holo;
     if (holo) m.add(this.outline(new THREE.EdgesGeometry(geo, 20), colour));
+    else if (this.theme.model.neon && geo.type === 'BoxGeometry') m.add(this.outline(new THREE.EdgesGeometry(geo), this.theme.model.neon.light, 0.8));
     parent.add(m);
     return m;
   }
@@ -371,11 +372,11 @@ export class MallScene {
       : new THREE.MeshLambertMaterial({ color: colour });
   }
 
-  /** Glowing lines for the hologram look. They ignore taps, so the block behind is what gets picked. */
-  private outline(edges: THREE.BufferGeometry, colour: string, width = this.theme.model.hologram!.lineWidth) {
+  /** Glowing lines for the hologram and neon looks. They ignore taps, so the block behind is what gets picked. */
+  private outline(edges: THREE.BufferGeometry, colour: string, width = this.theme.model.hologram?.lineWidth ?? 1, opacity = 1) {
     const geo = new LineSegmentsGeometry().setPositions(edges.getAttribute('position').array as Float32Array);
     edges.dispose();
-    const lines = new LineSegments2(geo, new LineMaterial({ color: colour, linewidth: width, transparent: true }));
+    const lines = new LineSegments2(geo, new LineMaterial({ color: colour, linewidth: width, transparent: true, opacity, depthWrite: false }));
     lines.raycast = () => {};
     return lines;
   }
@@ -404,14 +405,46 @@ export class MallScene {
     }
   }
 
+  /** Horizontal light bands around a building: a bright line with a wide, faint one behind it. */
+  private bands(shape: THREE.Shape, height: number, block: THREE.Mesh) {
+    const n = this.theme.model.neon!;
+    const ring = shape.getPoints(6);
+    const pts: number[] = [];
+    for (let b = 1; b <= n.bands; b++) {
+      const y = (height * b) / n.bands + (b === n.bands ? 0.03 : 0);
+      ring.forEach((p, i) => { const q = ring[(i + 1) % ring.length]; pts.push(p.x, y, p.y, q.x, y, q.y); });
+    }
+    const line = () => new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
+    block.add(this.outline(line(), n.glow, n.glowWidth, 0.22), this.outline(line(), n.light, n.bandWidth));
+  }
+
+  /** Parallel lines of light along both sides of every walkway. */
+  private trails(level: Level) {
+    const n = this.theme.model.neon;
+    if (!n) return;
+    const pts: number[] = [];
+    for (const [x0, z0, x1, z1] of walkways[level]) {
+      if (Math.hypot(x1 - x0, z1 - z0) < 20) continue;
+      for (const o of [-2.5, -2.05, -1.2, 1.2, 2.05, 2.5]) {
+        const dx = x0 === x1 ? o : 0, dz = x0 === x1 ? 0 : o;
+        pts.push(x0 + dx, 0.12, z0 + dz, x1 + dx, 0.12, z1 + dz);
+      }
+    }
+    const line = () => new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
+    this.levels[level].add(this.outline(line(), n.glow, n.glowWidth, 0.1), this.outline(line(), n.trails, 0.9, 0.6));
+  }
+
   private buildShops() {
     const g = this.levels.shops;
     const { model: m } = this.theme;
     this.slab('shops', m.floor, true);
+    this.trails('shops');
     for (const p of shops) {
       const [x0, z0, x1, z1] = p.rect;
       const k = m.shopGap / 2;
-      const block = this.mesh(extrude(roundedRect(x0 + k, z0 + k, x1 - k, z1 - k, m.shopCorner), m.wallHeight, 0), m.shops[p.category], g);
+      const plan = roundedRect(x0 + k, z0 + k, x1 - k, z1 - k, m.shopCorner);
+      const block = this.mesh(extrude(plan, m.wallHeight, 0), m.shops[p.category], g);
+      if (m.neon) this.bands(plan, m.wallHeight, block);
       block.userData.id = p.id;
       this.shopMeshes.set(p.id, block);
       // Doorway: a contrasting panel on the shopfront
@@ -472,6 +505,7 @@ export class MallScene {
     const g = this.levels.parking;
     const { model: m, zones } = this.theme;
     this.slab('parking', m.parkingFloor, false);
+    this.trails('parking');
 
     const lines: THREE.BufferGeometry[] = [];
     const bayTint: Record<Zone, THREE.BufferGeometry[]> = { A: [], B: [], C: [], D: [] };
@@ -534,6 +568,7 @@ export class MallScene {
         mat.opacity = id === dest ? 0.6 : holo.fill;
         ((mesh.children[0] as LineSegments2).material as LineMaterial).color.set(id === dest ? t.route : holo.line);
       }
+      if (t.model.neon) ((mesh.children[0] as LineSegments2).material as LineMaterial).color.set(id === dest ? t.route : t.model.neon.glow);
     }
 
     if (route) {

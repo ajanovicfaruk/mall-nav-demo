@@ -13,6 +13,7 @@ ul, ol { list-style: none; padding: 0; }
 
 .app { position: fixed; inset: 0; }
 .map, .labels { position: absolute; inset: 0; }
+.map { background: var(--backdrop); }
 .map canvas { display: block; touch-action: none; }
 .labels { pointer-events: none; overflow: hidden; }
 .no-map { position: absolute; inset: 30% 32px auto; text-align: center; }
@@ -29,7 +30,12 @@ ul, ol { list-style: none; padding: 0; }
 .label.car { background: var(--text); color: var(--panel); }
 .label.promo { background: var(--panel); border: 1px dashed var(--text-soft); border-radius: 4px; padding: 2px 6px; }
 
-.top { position: absolute; inset: 0 0 auto; padding: calc(10px + env(safe-area-inset-top)) 12px 8px 16px; display: flex; align-items: center; justify-content: space-between; gap: 10px; background: var(--bg); }
+.top { position: absolute; inset: 0 0 auto; padding: calc(10px + env(safe-area-inset-top)) 12px 8px 16px; background: var(--bg); display: grid; gap: 8px; }
+.top-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.theme-button { min-height: 48px; padding: 0 16px; border-radius: var(--r-button); background: var(--panel); box-shadow: var(--shadow); font-weight: 600; }
+.theme-button .soft { font-weight: 400; }
+.themes { max-width: 460px; }
+.themes button { flex: 1; min-height: 48px; padding: 0; }
 .segment { display: flex; background: var(--panel); border-radius: var(--r-button); box-shadow: var(--shadow); padding: 3px; }
 .segment button { min-height: 44px; padding: 0 11px; border-radius: calc(var(--r-button) - 2px); font-size: 16px; font-weight: 600; color: var(--text-soft); }
 .segment button[aria-pressed='true'] { background: var(--text); color: var(--panel); }
@@ -88,8 +94,7 @@ ul, ol { list-style: none; padding: 0; }
 .saved { display: flex; align-items: center; gap: 16px; }
 .plate { color: var(--on-zone); min-width: 76px; height: 76px; display: grid; place-items: center; font: var(--heading-weight) 32px var(--font-heading); border-radius: var(--r-button); }
 
-@media (max-width: 430px) { h1 { font-size: 19px; } .top { padding-left: 12px; padding-right: 10px; } .top .segment button { padding: 0 9px; } }
-@media (max-width: 374px) { h1 { font-size: 17px; line-height: 1.05; } .segment button { padding: 0 8px; font-size: 15px; } .top .segment button { padding: 0 7px; } }
+@media (max-width: 374px) { .levels button { padding: 0 8px; font-size: 15px; } }
 /* Sideways phones, tablets and laptops: panels on the left, map on the right */
 @media (min-width: 700px) {
   .dock { margin: 0 0 0 calc(10px + env(safe-area-inset-left)); width: 380px; padding-inline: 0; }
