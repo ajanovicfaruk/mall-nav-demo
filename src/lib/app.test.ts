@@ -1,23 +1,62 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { anchors, LEVELS, pillars, shops, walkways, wells } from '../data/mall';
-import { findRoute, promoFor } from './route';
-import { searchShops } from './search';
-import { loadCar, readHash, saveCar } from './storage';
+import { halden } from '../data/halden';
+import { malls } from '../data/malls';
+import { skerrow } from '../data/skerrow';
+import { promoFor, routerFor } from './route';
+import { searchShops as search } from './search';
+import { linkTo, loadCar, readHash, saveCar } from './storage';
 
-describe('mall', () => {
-  it('has 45 shops, 72 pillars and no duplicate ids', () => {
-    expect(shops).toHaveLength(45);
-    expect(pillars).toHaveLength(72);
+const { shops } = halden;
+const findRoute = routerFor(halden), findLong = routerFor(skerrow);
+const searchShops = (q: string) => search(shops, q);
+
+describe.each(malls)('$name', ({ shops, pillars, anchors, walkways, wells, levelIds, footprint, zones }) => {
+  it('has no duplicate ids', () => {
     expect(new Set(anchors.map((a) => a.id)).size).toBe(anchors.length);
+    expect(new Set(pillars.map((p) => p.label)).size).toBe(pillars.length);
   });
   it('has no overlapping shops, and no walkway cutting through one', () => {
     for (const a of shops) {
       const [x0, z0, x1, z1] = a.rect;
+      expect(x0 >= -footprint.w / 2 && x1 <= footprint.w / 2 && z0 >= -footprint.d / 2 && z1 <= footprint.d / 2, `${a.id} outside`).toBe(true);
       for (const b of shops) if (a !== b && a.level === b.level)
         expect(x0 >= b.rect[2] || x1 <= b.rect[0] || z0 >= b.rect[3] || z1 <= b.rect[1], `${a.id}/${b.id}`).toBe(true);
       for (const w of walkways[a.level])
         expect(w[0] >= x1 || w[2] <= x0 || w[1] >= z1 || w[3] <= z0, `${a.id} on walkway ${w}`).toBe(true);
     }
+  });
+  it('has no walkway through parking bays, and each pillar in its zone', () => {
+    for (const q of zones) for (const b of q.bays) for (const [wx0, wz0, wx1, wz1] of walkways[q.level])
+      expect(wx0 >= b.x1 || wx1 <= b.x0 || wz0 >= b.z0 + b.count * 2.5 || wz1 <= b.z0, `${q.id}: ${[wx0, wz0, wx1, wz1]}`).toBe(true);
+    for (const p of pillars) {
+      const [x0, z0, x1, z1] = zones.find((q) => q.id === p.zone)!.rect;
+      expect(p.x > x0 && p.x < x1 && p.z > z0 && p.z < z1, p.label).toBe(true);
+    }
+  });
+  it('crosses open wells only by bridge', () => {
+    for (const l of levelIds) for (const w of wells[l] ?? []) {
+      for (const p of shops.filter((q) => q.level === l))
+        expect(p.rect[0] >= w.x1 || p.rect[2] <= w.x0 || p.rect[1] >= w.z1 || p.rect[3] <= w.z0, `${p.id} in a well`).toBe(true);
+      const over = walkways[l].filter((k) => k[0] < w.x1 && k[2] > w.x0 && k[1] < w.z1 && k[3] > w.z0);
+      expect(over.map((k) => [k[1], k[3]])).toEqual([[w.bridge, w.bridge]]);
+    }
+  });
+});
+
+describe('the long mall', () => {
+  it('is five times as long as it is wide, with parking below and above two shop floors', () => {
+    expect(skerrow.footprint.d / skerrow.footprint.w).toBe(5);
+    expect(skerrow.levelIds.map((l) => (skerrow.isParking(l) ? 'P' : 'S')).join('')).toBe('PPSSPP');
+    expect(skerrow.shops).toHaveLength(52);
+    // A zone letter must not be mistaken for a floor button
+    for (const z of skerrow.zones) expect(skerrow.levels.some((l) => l.short[0] === z.id), z.id).toBe(false);
+  });
+  it('sends people to the lift or escalator that suits the trip', () => {
+    const said = (a: string, b: string) => findLong(a, b)!.steps.map((s) => s.text).join('; ');
+    expect(said('main-entrance', 'yarrowgate')).toContain('to the south escalators');
+    expect(said('north-entrance', 'zennor-hall')).toContain('to the north escalators');
+    expect(said('pillar-s1', 'lanternfield')).toContain('to the north lift');
+    expect(said('bridge-south', 'yewbarrow')).toContain('the bridge');
   });
 });
 
@@ -44,13 +83,7 @@ describe('routing', () => {
     expect(findRoute('pillar-k3', 'cloudberry')!.steps.map((s) => s.text)).toContain('Take the lift up to Level 2');
     expect(findRoute('main-entrance', 'pillar-f1')!.steps.some((s) => s.text.includes('down to Parking P2'))).toBe(true);
   });
-  it('crosses open wells only by bridge, and says so', () => {
-    for (const l of LEVELS) for (const w of wells[l] ?? []) {
-      for (const p of shops.filter((q) => q.level === l))
-        expect(p.rect[0] >= w.x1 || p.rect[2] <= w.x0 || p.rect[1] >= w.z1 || p.rect[3] <= w.z0, `${p.id} in a well`).toBe(true);
-      const over = walkways[l].filter((k) => k[0] < w.x1 && k[2] > w.x0 && k[1] < w.z1 && k[3] > w.z0);
-      expect(over).toEqual([[-13, w.bridge, 13, w.bridge]]);
-    }
+  it('says when a route crosses a bridge', () => {
     for (const [a, b] of [['bridge-u1', 'clavette'], ['bridge-u2', 'dolcetrine'], ['tassel-and-thorn', 'clavette'], ['vesperlight', 'pipkin-hall'], ['noodlewarren', 'dolcetrine']])
       expect(findRoute(a, b)!.steps.some((s) => s.text.includes('the bridge')), `${a} to ${b}`).toBe(true);
   });
@@ -75,15 +108,23 @@ describe('links and saved parking', () => {
     (globalThis as any).localStorage = { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => m.set(k, v), removeItem: (k: string) => m.delete(k) };
   });
   it('reads /#/at/ID and falls back safely', () => {
-    expect(readHash('#/at/atrium')).toEqual({ id: 'atrium', unknown: false });
+    expect(readHash('#/at/atrium')).toEqual({ mall: halden, id: 'atrium', unknown: false });
     expect(readHash('#/at/PILLAR-B3').id).toBe('pillar-b3');
-    expect(readHash('#/at/nope')).toEqual({ id: 'food-terrace', unknown: true });
-    expect(readHash('')).toEqual({ id: 'food-terrace', unknown: false });
+    expect(readHash('#/at/nope')).toEqual({ mall: halden, id: 'food-terrace', unknown: true });
+    expect(readHash('')).toEqual({ mall: halden, id: 'food-terrace', unknown: false });
+  });
+  it('keeps links for the two malls apart', () => {
+    expect(readHash('#/long')).toEqual({ mall: skerrow, id: 'main-entrance', unknown: false });
+    expect(readHash('#/long/at/pillar-s1')).toEqual({ mall: skerrow, id: 'pillar-s1', unknown: false });
+    expect(readHash('#/long/at/atrium').unknown).toBe(true);
+    for (const m of malls) expect(readHash(`#${linkTo(m, m.start)}`)).toEqual({ mall: m, id: m.start, unknown: false });
   });
   it('remembers, replaces and forgets the car', () => {
-    expect(loadCar()).toBeNull();
-    saveCar('pillar-c4'); expect(loadCar()).toBe('pillar-c4');
-    saveCar('junk'); expect(loadCar()).toBeNull();
-    saveCar(null); expect(loadCar()).toBeNull();
+    expect(loadCar(halden)).toBeNull();
+    saveCar(halden, 'pillar-c4'); expect(loadCar(halden)).toBe('pillar-c4');
+    saveCar(skerrow, 'pillar-s2'); expect(loadCar(skerrow)).toBe('pillar-s2');
+    expect(loadCar(halden)).toBe('pillar-c4');
+    saveCar(halden, 'junk'); expect(loadCar(halden)).toBeNull();
+    saveCar(skerrow, null); expect(loadCar(skerrow)).toBeNull();
   });
 });

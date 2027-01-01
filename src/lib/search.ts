@@ -1,4 +1,4 @@
-import { CATEGORY_NAME, shops, type Shop } from '../data/mall';
+import { CATEGORY_NAME, type Shop } from '../data/mall';
 
 const norm = (t: string) => t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/&/g, 'and').replace(/[^a-z0-9 ]/g, '').trim();
 
@@ -14,7 +14,7 @@ function typos(q: string, word: string): number {
   return Math.min(...row);
 }
 
-export function searchShops(query: string): Shop[] {
+export function searchShops(shops: Shop[], query: string): Shop[] {
   const q = norm(query);
   const byName = [...shops].sort((a, b) => a.name.localeCompare(b.name));
   if (!q) return byName;
