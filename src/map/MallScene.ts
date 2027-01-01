@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { twoFingers } from './twoFingers';
 import { MapControls } from 'three/examples/jsm/controls/MapControls.js';
 import { LineMaterial } from 'three/examples/jsm/lines/LineMaterial.js';
 import { LineSegments2 } from 'three/examples/jsm/lines/LineSegments2.js';
@@ -85,6 +86,14 @@ export class MallScene {
     Object.assign(this.controls, { enableDamping: true, dampingFactor: 0.12, minDistance: 25, maxDistance: 900 * this.reach, maxPolarAngle: 1.25, zoomSpeed: 1.2 });
     this.controls.addEventListener('change', () => { this.dirty = true; });
     this.controls.addEventListener('start', () => { this.flight = null; });
+    // One finger and the mouse are left to MapControls; its two-finger handling ignores twisting, so that is ours.
+    this.controls.touches.TWO = null;
+    twoFingers({
+      camera: this.camera, target: this.controls.target, el: this.renderer.domElement, signal: this.abort.signal, limits: this.controls,
+      stacked: () => this.view === 'stack',
+      onStart: () => { this.flight = null; },
+      onChange: () => { this.dirty = true; },
+    });
 
     this.listenForTaps();
     this.resizer = new ResizeObserver(() => this.resize());
