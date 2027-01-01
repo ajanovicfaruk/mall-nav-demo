@@ -1,4 +1,4 @@
-import { LIFT, type Core, type Level, type Line, type Mall, type Shop } from '../data/mall';
+import { coreSign, LIFT, type Core, type Level, type Line, type Mall, type Shop } from '../data/mall';
 
 export interface Pt { level: Level; x: number; z: number }
 export type Connector = 'lift' | 'escalator';
@@ -51,8 +51,8 @@ export function routerFor(mall: Mall): Router {
 
 function buildRouter(mall: Mall) {
   const { anchors, anchorById, cores, isParking, levelIds, shops, walkways } = mall;
-  /** "the lift", or "the north lift" where there are several */
-  const the = (core: Core, what: string) => `the ${core.name ? `${core.name} ` : ''}${what}`;
+  /** "the lift", or "lift 3" where there are several */
+  const the = (core: Core, what: string) => (core.name ? coreSign(core, what) : `the ${what}`);
   const coreAt = (p: Pt) => cores.reduce((a, b) => (Math.abs(b.z + LIFT.doorZ - p.z) < Math.abs(a.z + LIFT.doorZ - p.z) ? b : a));
 
   const nodes = new Map<string, Pt>();

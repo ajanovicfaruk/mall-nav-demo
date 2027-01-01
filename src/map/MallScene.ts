@@ -4,7 +4,7 @@ import { LineMaterial } from 'three/examples/jsm/lines/LineMaterial.js';
 import { LineSegments2 } from 'three/examples/jsm/lines/LineSegments2.js';
 import { LineSegmentsGeometry } from 'three/examples/jsm/lines/LineSegmentsGeometry.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { BAY_WIDTH, BRIDGE_WIDTH, ESCALATOR, LIFT, type Core, type Level, type Mall } from '../data/mall';
+import { BAY_WIDTH, BRIDGE_WIDTH, coreSign, ESCALATOR, LIFT, type Core, type Level, type Mall } from '../data/mall';
 import type { Pt, Route } from '../lib/route';
 import type { Theme, Zone } from '../theme';
 
@@ -512,6 +512,7 @@ export class MallScene {
       this.label(this.labels, level, x1 - x0 < 15 ? p.name.replace(/ (?=\S+$)/, '\n') : p.name, 'shop', new THREE.Vector3((x0 + x1) / 2, m.wallHeight, (z0 + z1) / 2 + (p.labelShift ?? 0)), 10 + area / 100, p.id);
     }
     for (const c of this.mall.cores) this.buildCore(level, c);
+    this.buildEntrances(level);
     for (const o of this.mall.wells[level] ?? []) this.label(this.labels, level, 'Bridge', 'core', new THREE.Vector3(0, 0.5, o.bridge), 7);
     for (const [x, z] of this.mall.planters[level] ?? []) this.planter(g, x, z);
   }
@@ -527,9 +528,11 @@ export class MallScene {
     const { model: m } = this.theme;
     const h = m.wallHeight + 0.8;
     const s = LIFT.size;
-    this.mesh(new THREE.BoxGeometry(s, h, s), m.core, g).position.set(LIFT.x, h / 2, core.z + LIFT.z);
-    this.mesh(new THREE.BoxGeometry(2.2, 2.4, 0.2), m.door, g, false).position.set(LIFT.x, 1.2, core.z + LIFT.z + s / 2 + 0.05);
-    this.label(this.labels, level, core.name ? `${core.name[0].toUpperCase()}${core.name.slice(1)} lift` : 'Lift', 'core', new THREE.Vector3(LIFT.x, h, core.z + LIFT.z), 9);
+    for (const x of core.lifts === 2 ? [-s / 2 - 0.1, s / 2 + 0.1] : [LIFT.x]) {
+      this.mesh(new THREE.BoxGeometry(s, h, s), m.core, g).position.set(x, h / 2, core.z + LIFT.z);
+      this.mesh(new THREE.BoxGeometry(2.2, 2.4, 0.2), m.door, g, false).position.set(x, 1.2, core.z + LIFT.z + s / 2 + 0.05);
+    }
+    this.label(this.labels, level, coreSign(core, core.lifts === 2 ? 'Lifts' : 'Lift'), 'core', new THREE.Vector3(LIFT.x, h, core.z + LIFT.z), 9);
 
     // Stacked flights: one pair sinks through the floor, the pair above it rises to the next.
     const e = ESCALATOR;
@@ -549,7 +552,32 @@ export class MallScene {
       flight.add(treads);
       g.add(flight);
     }
-    this.label(this.labels, level, 'Escalators', 'core', new THREE.Vector3(0, i > 0 ? 3 : 0.5, core.z + 4), 8);
+    this.label(this.labels, level, coreSign(core, 'Escalators'), 'core', new THREE.Vector3(0, i > 0 ? 3 : 0.5, core.z + 4), 8);
+  }
+
+  /** Doors for people and ramps for cars, along the edge of the building. */
+  private buildEntrances(level: Level) {
+    const g = this.levels[level];
+    const { model: m } = this.theme;
+    const { w, d } = this.mall.footprint;
+    for (const a of this.mall.namedAnchors) {
+      if (!a.sign || a.level !== level) continue;
+      // A gateway: two posts and a beam on the nearest edge
+      const side = Math.abs(a.x) / w > Math.abs(a.z) / d;
+      const gate = new THREE.Group();
+      for (const o of [-2.4, 2.4]) this.mesh(new THREE.BoxGeometry(0.5, 3.4, 0.5), m.core, gate).position.set(o, 1.7, 0);
+      this.mesh(new THREE.BoxGeometry(5.3, 0.6, 0.7), m.core, gate).position.set(0, 3.6, 0);
+      if (side) gate.rotation.y = Math.PI / 2;
+      gate.position.set(side ? (Math.sign(a.x) * w) / 2 : a.x, 0, side ? a.z : (Math.sign(a.z) * d) / 2);
+      g.add(gate);
+      this.label(this.labels, level, a.sign, 'core', new THREE.Vector3(side ? Math.sign(a.x) * (w / 2 - 3) : a.x, 4.4, a.z), 15);
+    }
+    for (const q of this.mall.ramps?.[level] ?? []) {
+      const ramp = this.mesh(new THREE.BoxGeometry(9, 0.5, 5.4), m.slabEdge, g);
+      ramp.position.set(q.side * (w / 2 + 5.4), -0.9, q.z);
+      ramp.rotation.z = -q.side * 0.16;
+      this.label(this.labels, level, q.sign, 'core', new THREE.Vector3(q.side * (w / 2 - 4), 0.6, q.z), 11);
+    }
   }
 
   private buildParking(level: Level) {
@@ -600,6 +628,7 @@ export class MallScene {
     }
     for (const [x, z] of this.mall.planters[level] ?? []) this.planter(g, x, z);
     for (const c of this.mall.cores) this.buildCore(level, c);
+    this.buildEntrances(level);
   }
 
   // ---- Route and markers -------------------------------------------------------------

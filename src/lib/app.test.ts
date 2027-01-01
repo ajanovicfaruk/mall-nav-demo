@@ -51,11 +51,24 @@ describe('the long mall', () => {
     // A zone letter must not be mistaken for a floor button
     for (const z of skerrow.zones) expect(skerrow.levels.some((l) => l.short[0] === z.id), z.id).toBe(false);
   });
+  it('keeps every shop door and parking pillar close to a lift', () => {
+    for (const a of [...skerrow.shops.map((p) => p.id), ...skerrow.pillars.map((p) => p.id)]) {
+      const { level } = skerrow.anchorById.get(a)!;
+      const nearest = Math.min(...skerrow.cores.map((c) => findLong(a, skerrow.liftId(c, level))!.metres));
+      expect(nearest, a).toBeLessThanOrEqual(45);
+    }
+  });
+  it('has six ways in on foot, and keeps walkers off the car ramps', () => {
+    expect(skerrow.places.filter((p) => p.sign)).toHaveLength(6);
+    for (const [l, ramps] of Object.entries(skerrow.ramps!)) for (const q of ramps)
+      expect(skerrow.walkways[l].some(([x0, z0, x1, z1]) => z0 === z1 && z0 === q.z && Math.max(Math.abs(x0), Math.abs(x1)) > 16)).toBe(false);
+  });
   it('sends people to the lift or escalator that suits the trip', () => {
     const said = (a: string, b: string) => findLong(a, b)!.steps.map((s) => s.text).join('; ');
-    expect(said('main-entrance', 'yarrowgate')).toContain('to the south escalators');
-    expect(said('north-entrance', 'zennor-hall')).toContain('to the north escalators');
-    expect(said('pillar-s1', 'lanternfield')).toContain('to the north lift');
+    expect(said('main-entrance', 'yarrowgate')).toContain('to escalators 1');
+    expect(said('north-entrance', 'zennor-hall')).toContain('to escalators 5');
+    expect(said('pillar-s1', 'lanternfield')).toContain('to lift 5');
+    expect(said('west-entrance-2', 'fennelby')).toContain('lift 4');
     expect(said('bridge-south', 'yewbarrow')).toContain('the bridge');
   });
 });

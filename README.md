@@ -30,7 +30,7 @@ Add `#/at/` and a place to the address to set "You are here"
 - Any parking pillar: `#/at/pillar-b3`. Zones A–D are on P1, E–H on P2, J–M on P3
 
 For Skerrow Mile, use `#/long/at/` instead, such as `#/long/at/pillar-s1`,
-`#/long/at/bridge-south` or `#/long/at/lift-centre-l2`. Floors are `b1`, `g`, `l1`, `l2`, `l3`, `roof`.
+`#/long/at/west-entrance-1`, `#/long/at/bridge-south` or `#/long/at/lift-3-l2` (lift group 3, Level 2). Floors are `b1`, `g`, `l1`, `l2`, `l3`, `roof`.
 
 ## For developers
 

@@ -4,7 +4,7 @@
  * z runs from the north end (negative) to the main entrance at the south end (positive).
  */
 import type { Category, Zone } from '../theme';
-import { completeMall, type Core, type Level, type LevelInfo, type Line, type ParkingZone, type Pillar, type Shop, type Well } from './mall';
+import { completeMall, type CarRamp, type Core, type Level, type LevelInfo, type Line, type ParkingZone, type Pillar, type Shop, type Well } from './mall';
 
 const W = 48, D = 240;
 const levels: LevelInfo[] = [
@@ -16,13 +16,10 @@ const levels: LevelInfo[] = [
   { id: 'b1', name: 'Basement parking', short: 'B1', parked: 0.5 },
 ];
 
-/** Three lift and escalator groups, so nobody walks the whole length to change floor. */
-const cores: Core[] = [
-  { id: 'north', name: 'north', z: -60 },
-  { id: 'centre', name: 'centre', z: 0 },
-  { id: 'south', name: 'south', z: 60 },
-];
-const CROSSINGS = [-83, -30, 30, 83];
+/** Five groups of lifts and escalators, numbered from the main entrance, spread evenly so no shop or pillar is far from one. */
+const cores: Core[] = [88, 44, 0, -44, -88].map((z, i) => ({ id: `${i + 1}`, name: `${i + 1}`, z, lifts: 2 }));
+/** Extra ways across the mall, halfway between the groups. */
+const CROSSINGS = [-66, -22, 22, 66];
 
 // ---- Shops: listed north to south along each side -------------------------
 
@@ -117,21 +114,28 @@ const shops: Shop[] = [
 
 // ---- Parking: four zones one after another on each floor -------------------
 
+/** Each zone is 60 m long. Its bays leave gaps so people can reach the lifts and doors, and cars the ramps. */
+const BANDS = [
+  { from: -120, sign: -72, bays: [{ z0: -115.75, count: 10 }, { z0: -84.25, count: 9 }], columns: [-108.25, -98.25, -74.25] },
+  { from: -60, sign: -29, bays: [{ z0: -58, count: 4 }, { z0: -40.25, count: 15 }], columns: [-53, -30.25, -12.75] },
+  { from: 0, sign: 29, bays: [{ z0: 2.75, count: 15 }, { z0: 48, count: 4 }], columns: [12.75, 30.25, 53] },
+  { from: 60, sign: 72, bays: [{ z0: 61.75, count: 9 }, { z0: 90.75, count: 10 }], columns: [74.25, 98.25, 108.25] },
+];
 // No zone is called B, G or R, because those are floors here.
 const bands = ([['b1', 'ACDE'], ['g', 'FHJK'], ['l3', 'LMNP'], ['roof', 'STUV']] as [Level, string][]).flatMap(
-  ([level, letters]) => [...letters].map((id, i) => ({ id, level, colour: 'ABCD'[i] as Zone, mid: -90 + i * 60 })),
+  ([level, letters]) => [...letters].map((id, i) => ({ id, level, colour: 'ABCD'[i] as Zone, ...BANDS[i] })),
 );
-const zones: ParkingZone[] = bands.map(({ id, level, colour, mid }) => ({
+const zones: ParkingZone[] = bands.map(({ id, level, colour, from, sign, bays }) => ({
   id, level, colour, name: `Zone ${id}`,
-  rect: [-W / 2, mid - 30, W / 2, mid + 30],
-  label: [0, mid + 9],
-  bays: [[-24, -19], [-13, -8], [8, 13], [19, 24]].map(([x0, x1]) => ({ x0, x1, z0: mid - 26.25, count: 21 })),
+  rect: [-W / 2, from, W / 2, from + 60],
+  label: [0, sign],
+  bays: [[-24, -19], [-13, -8], [8, 13], [19, 24]].flatMap(([x0, x1]) => bays.map((b) => ({ x0, x1, ...b }))),
 }));
 const pillars: Pillar[] = bands.flatMap((q) =>
-  [-18.75, -1.25, 16.25].flatMap((dz, row) =>
+  q.columns.flatMap((z, row) =>
     [-19, -13, 13, 19].map((x, col) => {
       const n = row * 4 + col + 1;
-      return { id: `pillar-${q.id.toLowerCase()}${n}`, label: `${q.id}${n}`, level: q.level, zone: q.id, colour: q.colour, x, z: q.mid + dz };
+      return { id: `pillar-${q.id.toLowerCase()}${n}`, label: `${q.id}${n}`, level: q.level, zone: q.id, colour: q.colour, x, z };
     }),
   ),
 );
@@ -139,15 +143,20 @@ const pillars: Pillar[] = bands.flatMap((q) =>
 // ---- Wells, bridges and walkways -------------------------------------------
 
 const wells: Record<Level, Well[]> = {
-  l2: [[-97, -70, -83], [-51, -10, -30], [9, 50, 30], [69, 97, 83]].map(([z0, z1, bridge]) => ({ x0: -4, x1: 4, z0, z1, bridge })),
+  l2: [[-79, -54, -66], [-35, -10, -22], [9, 34, 22], [53, 78, 66]].map(([z0, z1, bridge]) => ({ x0: -4, x1: 4, z0, z1, bridge })),
 };
 const across = (x: number, zs: number[]) => zs.map((z): Line => [-x, z, x, z]);
 const coreZ = cores.map((c) => c.z);
 const shopWalks: Line[] = [[-7, -101, -7, 101], [7, -101, 7, 101], ...across(7, [-101, ...coreZ, ...CROSSINGS, 101])];
 const parkingWalks: Line[] = [
   [-16, -117, -16, 117], [16, -117, 16, 117], [-7, -117, -7, 117], [7, -117, 7, 117],
-  ...across(16, [-117, ...coreZ, 117]), ...across(7, [-90, -30, 30, 90]),
+  ...across(16, [-117, ...coreZ, 117]), ...across(7, CROSSINGS),
 ];
+/** The ground floor also has doors on both long sides. */
+const groundWalks: Line[] = [...parkingWalks, ...across(24, [-44, 44]), [0, -120, 0, -117], [0, 117, 0, 120]];
+
+/** Four places to drive in, each with a ramp to the other parking floors. */
+const rampsSigned = (sign: string): CarRamp[] => ([-1, 1] as const).flatMap((s) => [-88, 88].map((z) => ({ side: s, z, sign })));
 
 export const skerrow = completeMall({
   id: 'skerrow',
@@ -156,16 +165,21 @@ export const skerrow = completeMall({
   linkPrefix: 'long/',
   footprint: { w: W, d: D },
   levels, shops, zones, pillars, cores, wells,
-  walkways: { l1: shopWalks, l2: shopWalks, b1: parkingWalks, g: parkingWalks, l3: parkingWalks, roof: parkingWalks },
+  walkways: { l1: shopWalks, l2: shopWalks, b1: parkingWalks, g: groundWalks, l3: parkingWalks, roof: parkingWalks },
   planters: {
-    l1: [-95, -72, -44, -18, 18, 44, 72, 95].map((z) => [0, z]),
-    roof: [-105, -75, -45, -15, 20, 48, 75, 108].map((z) => [0, z]),
+    l1: [-73, -59, -29, -15, 15, 29, 59, 73].map((z) => [0, z]),
+    roof: [-105, -58, -15, 15, 58, 105].map((z) => [0, z]),
   },
+  ramps: { g: rampsSigned('Car entrance'), b1: rampsSigned('Car ramp'), l3: rampsSigned('Car ramp'), roof: rampsSigned('Car ramp') },
   places: [
-    { id: 'main-entrance', name: 'Main entrance, south end', level: 'g', x: 0, z: 118.5 },
-    { id: 'north-entrance', name: 'North entrance', level: 'g', x: 0, z: -118.5 },
-    { id: 'bridge-south', name: 'South bridge, Level 2', level: 'l2', x: -7, z: 83 },
-    { id: 'bridge-north', name: 'North bridge, Level 2', level: 'l2', x: -7, z: -83 },
+    { id: 'main-entrance', name: 'Main entrance, south end', level: 'g', x: 0, z: 118.5, sign: 'Main entrance' },
+    { id: 'north-entrance', name: 'North entrance', level: 'g', x: 0, z: -118.5, sign: 'North entrance' },
+    { id: 'west-entrance-1', name: 'West entrance 1, by lift 2', level: 'g', x: -23.5, z: 44, sign: 'West 1' },
+    { id: 'west-entrance-2', name: 'West entrance 2, by lift 4', level: 'g', x: -23.5, z: -44, sign: 'West 2' },
+    { id: 'east-entrance-1', name: 'East entrance 1, by lift 2', level: 'g', x: 23.5, z: 44, sign: 'East 1' },
+    { id: 'east-entrance-2', name: 'East entrance 2, by lift 4', level: 'g', x: 23.5, z: -44, sign: 'East 2' },
+    { id: 'bridge-south', name: 'South bridge, Level 2', level: 'l2', x: -7, z: 66 },
+    { id: 'bridge-north', name: 'North bridge, Level 2', level: 'l2', x: -7, z: -66 },
   ],
   start: 'main-entrance',
   liftId: (c, l) => `lift-${c.id}-${l}`,

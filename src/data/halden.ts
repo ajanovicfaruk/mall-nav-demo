@@ -151,7 +151,7 @@ export const halden = completeMall({
   linkPrefix: '',
   footprint: { w: 56, d: 84 },
   levels, shops, zones, pillars, wells, walkways,
-  cores: [{ id: 'main', name: '', z: 0 }],
+  cores: [{ id: 'main', name: '', z: 0, lifts: 1 }],
   planters: { u2: trees, u1: trees, shops: trees },
   places: [
     { id: 'main-entrance', name: 'Main entrance', level: 'shops', x: 0, z: 37 },

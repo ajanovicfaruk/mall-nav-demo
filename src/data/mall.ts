@@ -58,8 +58,10 @@ export interface Pillar {
   z: number;
 }
 
-/** A lift with escalators beside it, centred on z. `name` tells several apart: "centre". */
-export interface Core { id: string; name: string; z: number }
+/** Lifts with escalators beside them, centred on z. `name` is the number on the signs, or empty if there is only one group. */
+export interface Core { id: string; name: string; z: number; lifts: 1 | 2 }
+/** "lift 3", or just "lift" where there is only one group */
+export const coreSign = (core: Core, what: string) => (core.name ? `${what} ${core.name}` : what);
 /** Positions relative to the core's z. */
 export const LIFT = { x: 0, z: -5, size: 4, doorZ: -2.4 };
 /** Escalators are stacked: on every floor you go down from the east end and up from the west end. */
@@ -70,7 +72,14 @@ export interface Well { x0: number; x1: number; z0: number; z1: number; bridge: 
 export const BRIDGE_WIDTH = 4;
 
 /** A place a QR code can point to. */
-export interface Anchor { id: string; name: string; level: Level; x: number; z: number }
+export interface Anchor {
+  id: string; name: string; level: Level; x: number; z: number;
+  /** Set for a way into the building: the sign to show on the map */
+  sign?: string;
+}
+
+/** Where cars drive in or change floor, on the west (-1) or east (1) side. Never used for walking routes. */
+export interface CarRamp { side: -1 | 1; z: number; sign: string }
 
 export interface MallPlan {
   id: string;
@@ -90,6 +99,7 @@ export interface MallPlan {
   /** Centre lines of everywhere people can walk, always parallel to x or z */
   walkways: Record<Level, Line[]>;
   planters: Record<Level, [number, number][]>;
+  ramps?: Record<Level, CarRamp[]>;
   /** Named places for "Where are you?"; lifts are added automatically */
   places: Anchor[];
   start: string;
@@ -112,7 +122,7 @@ export function completeMall(plan: MallPlan) {
   const levelIds = levels.map((l) => l.id);
   const info = new Map(levels.map((l) => [l.id, l]));
   const levelName = (l: Level) => info.get(l)!.name;
-  const coreName = (c: Core, what: string) => capital(c.name ? `${c.name} ${what}` : what);
+  const coreName = (c: Core, what: string) => capital(coreSign(c, what));
 
   const namedAnchors: Anchor[] = [
     ...plan.places,
