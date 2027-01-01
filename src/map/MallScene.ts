@@ -7,7 +7,7 @@ import { LineSegmentsGeometry } from 'three/examples/jsm/lines/LineSegmentsGeome
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { BAY_WIDTH, BRIDGE_WIDTH, coreSign, ESCALATOR, LIFT, type Core, type Level, type Mall } from '../data/mall';
 import type { Pt, Route } from '../lib/route';
-import type { Theme, Zone } from '../theme';
+import { OTHER_FLOORS_OPACITY, type Theme, type Zone } from '../theme';
 
 /** One floor, or several floating above each other. */
 export type View = Level | 'stack';
@@ -33,8 +33,10 @@ interface Label {
   dy: number;
 }
 
-/** Vertical distance between floors in the stacked view (m): fewer floors float further apart. */
-const gapFor = (floors: number) => (floors <= 2 ? 62 : floors === 3 ? 42 : 26);
+/** Least and most vertical distance between floors in the stacked view (m) */
+const FLOOR_GAP = [19, 26], FLOOR_GAP_LONG = [14, 39];
+/** How far the stacked view leans back from looking straight down */
+const STACK_TILT = 1.18;
 
 export class MallScene {
   private renderer: THREE.WebGLRenderer;
@@ -42,7 +44,9 @@ export class MallScene {
   private camera = new THREE.PerspectiveCamera(32, 1, 5, 6000);
   private controls: MapControls;
   private levels: Record<Level, THREE.Group>;
-  private stack: Level[];
+  /** Floors kept solid while the others are see-through; null when all are solid */
+  private solid: Level[] | null = null;
+  private gap = FLOOR_GAP[1];
   /** Longest side of the plan compared with the first mall, to scale camera and shadow limits */
   private reach: number;
   private overlayGroup = new THREE.Group();
@@ -63,7 +67,6 @@ export class MallScene {
 
   constructor(private mall: Mall, private host: HTMLElement, private labelHost: HTMLElement, private onPick: (id: string) => void) {
     this.levels = Object.fromEntries(mall.levelIds.map((l) => [l, new THREE.Group()]));
-    this.stack = mall.levelIds;
     const longest = Math.max(mall.footprint.w, mall.footprint.d);
     this.reach = longest / 84;
     this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
@@ -136,10 +139,10 @@ export class MallScene {
     this.buildOverlay();
   }
 
-  /** `stack` lists the floors to show in the stacked view. */
-  setView(v: View, stack: Level[]) {
+  /** In the stacked view, floors not listed in `solid` are see-through. */
+  setView(v: View, solid: Level[] | null) {
     this.view = v;
-    this.stack = stack;
+    this.solid = solid;
     this.placeLevels();
     this.buildOverlay();
   }
@@ -157,6 +160,15 @@ export class MallScene {
   /** Frames the current view, or the given points if there are any on show. */
   frame(points?: Pt[], animate = true) {
     const { w, d } = this.mall.footprint;
+    const W = this.host.clientWidth, H = this.host.clientHeight;
+    const freeH = Math.max(90, H - this.insets.top - this.insets.bottom);
+    const freeW = Math.max(120, W - this.insets.left);
+    const gap = this.bestGap(freeW, freeH);
+    if (this.view === 'stack' && Math.abs(gap - this.gap) > 0.5) {
+      this.gap = gap;
+      this.placeLevels();
+      this.buildOverlay();
+    }
     let pts = (points ?? []).filter((p) => this.view === 'stack' || p.level === this.view).map((p) => this.at(p.level, p.x, 0, p.z));
     let margin = 1.12;
     if (!pts.length || this.view === 'stack') {
@@ -169,15 +181,12 @@ export class MallScene {
     const { min, max } = box;
     const corners = [min.x, max.x].flatMap((x) => [min.y, max.y].flatMap((y) => [min.z, max.z].map((z) => new THREE.Vector3(x, y, z))));
     const target = box.getCenter(new THREE.Vector3());
-    const tilt = this.view !== 'stack' ? 0.62 : this.stack.length > 2 ? 1.18 : 1.02;
+    const tilt = this.view !== 'stack' ? 0.62 : STACK_TILT;
     const turn = this.view === 'stack' ? this.mall.stackTurn : 0;
     const dir = new THREE.Vector3(Math.sin(turn) * Math.sin(tilt), Math.cos(tilt), Math.cos(turn) * Math.sin(tilt));
 
     // Move back until everything fits in the part of the screen not covered by panels,
     // re-centring as we go because perspective shifts the middle.
-    const W = this.host.clientWidth, H = this.host.clientHeight;
-    const freeH = Math.max(120, H - this.insets.top - this.insets.bottom);
-    const freeW = Math.max(120, W - this.insets.left);
     const tanV = Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2));
     const probe = this.camera.clone();
     probe.clearViewOffset();
@@ -349,7 +358,7 @@ export class MallScene {
   private placeLabels() {
     const all = [...this.overlayLabels, ...this.labels].sort((a, b) => b.priority - a.priority);
     for (const l of all) if (!l.w) { l.w = l.el.offsetWidth; l.h = l.el.offsetHeight; }
-    const crowded = this.view === 'stack' && (this.stack.length > 2 || !!this.mall.nearView);
+    const crowded = this.view === 'stack';
     const taken: [number, number, number, number][] = [];
     for (const l of all) {
       let show = this.levels[l.level].visible && !(crowded && l.detail) && (this.view === 'stack' || !l.el.classList.contains('floor'));
@@ -375,16 +384,53 @@ export class MallScene {
 
   // ---- Building the model ---------------------------------------------------------
 
+  /** Spreads the floors just enough to fill the free part of the screen, so a short screen doesn't shrink the plan. */
+  private bestGap(freeW: number, freeH: number) {
+    const { w, d } = this.mall.footprint;
+    const c = Math.abs(Math.cos(this.mall.stackTurn)), s = Math.abs(Math.sin(this.mall.stackTurn));
+    const wide = w * c + d * s, deep = (w * s + d * c) * Math.cos(STACK_TILT);
+    const [min, max] = this.mall.nearView ? FLOOR_GAP_LONG : FLOOR_GAP;
+    const room = (wide * freeH) / freeW - deep;
+    // See-through floors may overlap more without hiding each other.
+    return THREE.MathUtils.clamp(room / (this.mall.levelIds.length - 1) / Math.sin(STACK_TILT), this.solid ? 12 : min, max);
+  }
+
   private placeLevels() {
-    const floors = this.view === 'stack' ? this.mall.levelIds.filter((l) => this.stack.includes(l)) : [this.view];
+    const floors = this.view === 'stack' ? this.mall.levelIds : [this.view];
     for (const l of this.mall.levelIds) {
       this.levels[l].visible = floors.includes(l);
-      this.levels[l].position.y = -Math.max(0, floors.indexOf(l)) * gapFor(floors.length) * (this.mall.nearView ? 1.5 : 1);
+      this.levels[l].position.y = -Math.max(0, floors.indexOf(l)) * this.gap;
     }
     // One floor's shadow falling on the next would only confuse.
     this.sun.castShadow = this.view !== 'stack';
     this.renderer.shadowMap.needsUpdate = true;
     this.dirty = true;
+  }
+
+  /** Makes a floor see-through, or solid again. */
+  private fade(level: Level, faint: boolean) {
+    const g = this.levels[level];
+    // See-through floors are blended from the bottom up, so each one tints what lies behind it.
+    g.renderOrder = faint ? -1 - this.mall.levelIds.indexOf(level) : 0;
+    g.traverse((o) => {
+      for (const m of [(o as THREE.Mesh).material].flat()) {
+        if (!m) continue;
+        if (faint) {
+          m.userData.solid = { opacity: m.opacity, transparent: m.transparent };
+          // Neon's many overlapping light lines add up, so they are dimmed further.
+          m.opacity *= OTHER_FLOORS_OPACITY * (this.theme.model.neon && m instanceof LineMaterial ? 0.4 : 1);
+          m.transparent = true;
+        } else if (m.userData.solid) {
+          Object.assign(m, m.userData.solid);
+          delete m.userData.solid;
+        }
+        m.needsUpdate = true;
+      }
+    });
+    for (const l of this.labels) if (l.level === level && !l.detail) {
+      l.el.classList.toggle('faint', faint);
+      l.priority = faint ? 40 : 41;
+    }
   }
 
   private at(level: Level, x: number, y: number, z: number) {
@@ -649,6 +695,7 @@ export class MallScene {
     this.overlayLabels = [];
     const { here, dest, route, car, promo } = this.overlay;
     const t = this.theme;
+    for (const l of this.mall.levelIds) this.fade(l, false);
 
     for (const [id, mesh] of this.shopMeshes) {
       const p = this.mall.shops.find((q) => q.id === id)!;
@@ -721,6 +768,7 @@ export class MallScene {
     if (dest && dest !== here) mark(dest, dest === car ? `My car · ${this.mall.pillarById.get(dest)!.label}` : this.mall.anchorById.get(dest)!.name, 'dest', 99, false);
     if (car && car !== dest) mark(car, `My car · ${this.mall.pillarById.get(car)!.label}`, 'car', 98, false);
     if (promo) mark(promo, this.mall.anchorById.get(promo)!.name, 'promo', 50, false);
+    if (this.view === 'stack' && this.solid) for (const l of this.mall.levelIds) this.fade(l, !this.solid.includes(l));
     this.dirty = true;
   }
 }

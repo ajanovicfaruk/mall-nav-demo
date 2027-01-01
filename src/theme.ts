@@ -81,6 +81,9 @@ export interface Theme {
   onZone: string;
 }
 
+/** With a route on show, how solid the floors are that you neither start from nor end on: 0.2 is 80% see-through. */
+export const OTHER_FLOORS_OPACITY = 0.2;
+
 export const themes: Record<ThemeId, Theme> = {
   light: {
     label: 'Light',
