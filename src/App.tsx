@@ -63,8 +63,11 @@ function MallApp({ mall }: { mall: Mall }) {
     setView(r && r.legs.length > 1 ? 'stack' : anchorById.get(id)!.level);
   }, [here]);
 
-  // A route across floors stacks just the floors it uses; otherwise all of them.
-  const stack = useMemo(() => (route && route.legs.length > 1 ? route.legs.map((l) => l.level) : levelIds), [route, levelIds]);
+  const acrossFloors = !!route && route.legs.length > 1;
+  // With a route, the floors you are on and going to stay solid; the rest turn see-through.
+  const solid = useMemo(
+    () => (route ? [anchorById.get(here)!.level, route.steps[step].level, route.legs.at(-1)!.level] : null),
+    [route, step, here, anchorById]);
   const changeView = (v: View) => { setCloseUp(false); setView(v); };
   const showStep = (i: number) => {
     setStep(i);
@@ -127,7 +130,7 @@ function MallApp({ mall }: { mall: Mall }) {
     scene.current?.setTheme(themes[themeId]);
   }, [themeId]);
 
-  useEffect(() => { scene.current?.setView(view, stack); }, [view, stack]);
+  useEffect(() => { scene.current?.setView(view, solid); }, [view, solid]);
   useEffect(() => {
     scene.current?.setOverlay({ here, dest, route, car, promo: promo?.id ?? null });
   }, [here, dest, route, car, promo]);
@@ -138,7 +141,7 @@ function MallApp({ mall }: { mall: Mall }) {
     if (!s) return;
     s.setInsets(insets());
     s.frame(framed());
-  }, [view, stack, route, allSteps, promo, themeId, themesOpen, step, closeUp, here, wholeFloor]);
+  }, [view, route, allSteps, promo, themeId, themesOpen, step, closeUp, here, wholeFloor]);
 
   useEffect(() => {
     let w = innerWidth;
@@ -196,7 +199,7 @@ function MallApp({ mall }: { mall: Mall }) {
 
       <div ref={dockEl} className="dock">
         <div className="tools">
-          <p className="floor-name" aria-live="polite">{view !== 'stack' ? levelName(view) : stack === levelIds ? 'All floors' : 'Your route'}</p>
+          <p className="floor-name" aria-live="polite">{view !== 'stack' ? levelName(view) : acrossFloors ? 'Your route' : 'All floors'}</p>
           <div className="camera" role="group" aria-label="Map controls">
             <IconButton label="Rotate map" icon="rotate" onClick={() => scene.current?.rotate()} />
             <IconButton label="Zoom out" icon="minus" onClick={() => scene.current?.zoom(1.35)} />
@@ -214,7 +217,7 @@ function MallApp({ mall }: { mall: Mall }) {
               className={route?.legs.some((g) => g.level === l) ? 'on-route' : undefined}>{mall.levelShort(l)}</button>
           ))}
           <button aria-label="All floors" aria-pressed={view === 'stack'} onClick={() => changeView('stack')}>
-            {stack === levelIds ? 'All' : 'Route'}
+            {acrossFloors ? 'Route' : 'All'}
           </button>
         </div>
 
@@ -222,7 +225,7 @@ function MallApp({ mall }: { mall: Mall }) {
           <aside className="promo" aria-label={`Promotion from ${promo.name}`}>
             <div>
               <p className="tag">Promotion</p>
-              <p><strong>{promo.name}</strong>, on your way</p>
+              <p><strong>{promo.name}</strong><span className="roomy">, on your way</span></p>
               <p>{promo.promo}</p>
             </div>
             <IconButton label="Dismiss promotion" icon="close" onClick={() => setDismissed([...dismissed, promo.id])} />
@@ -235,7 +238,7 @@ function MallApp({ mall }: { mall: Mall }) {
               <div>
                 <h2>{dest === car ? `My car, pillar ${pillarById.get(dest)!.label}` : anchorById.get(dest)!.name}</h2>
                 <p className="soft">
-                  {route.metres === 0 ? `You are at ${hereName}` : `${route.minutes} min, ${route.metres} m from ${hereName}`}
+                  {route.metres === 0 ? `You are at ${hereName}` : <>{route.minutes} min, {route.metres} m<span className="roomy"> from {hereName}</span></>}
                 </p>
               </div>
               <IconButton label="End route" icon="close" onClick={endRoute} />
