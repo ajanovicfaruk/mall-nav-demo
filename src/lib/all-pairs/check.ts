@@ -1,11 +1,24 @@
 import { expect, it } from 'vitest';
-import { anchors } from '../../data/mall';
-import { findRoute } from '../route';
+import { halden } from '../../data/halden';
+import type { Mall } from '../../data/mall';
+import { skerrow } from '../../data/skerrow';
+import { routerFor } from '../route';
 
-/** About 40,000 routes, split over four files so they are tested side by side. */
-export const checkPart = (part: number) =>
-  it(`connects every place to every other place (part ${part + 1} of 4)`, () => {
-    for (const a of anchors.filter((_, i) => i % 4 === part)) for (const b of anchors) for (const lift of [false, true]) {
+/**
+ * The compact mall is checked for every pair of places. The long one has far more places, so each
+ * is tried as a start with every ninth place as the goal, shifting along so that all get their turn.
+ * Split over four files so they are tested side by side.
+ */
+export const checkPart = (part: number) => {
+  check(part, halden, 1);
+  check(part, skerrow, 9);
+};
+
+const check = (part: number, mall: Mall, every: number) =>
+  it(`${mall.name}: routes connect (part ${part + 1} of 4)`, () => {
+    const { anchors } = mall;
+    const findRoute = routerFor(mall);
+    for (const [i, a] of anchors.entries()) if (i % 4 === part) for (const [j, b] of anchors.entries()) if ((i + j) % every === 0) for (const lift of [false, true]) {
       const r = findRoute(a.id, b.id, lift)!;
       expect(r, `${a.id} to ${b.id}`).toBeTruthy();
       expect(r.legs[0].points[0]).toMatchObject({ x: a.x, z: a.z });
