@@ -385,8 +385,8 @@ const both = <T,>(f: () => T) => ({ p1: f(), p2: f() });
 
 export const whitelines = completeMall({
   id: 'whitelines',
-  name: 'White Lines',
-  about: 'Test building, design by Archimatika. 168 by 175 m: diagonal malls, roof garden and cinema',
+  name: 'Test building',
+  about: 'White Lines, a design by Archimatika. 168 by 175 m: diagonal malls, roof garden and cinema',
   linkPrefix: 'white/',
   footprint: { w: 171, d: 176 },
   levels, shops, zones, pillars,
