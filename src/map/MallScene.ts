@@ -5,7 +5,7 @@ import { LineMaterial } from 'three/examples/jsm/lines/LineMaterial.js';
 import { LineSegments2 } from 'three/examples/jsm/lines/LineSegments2.js';
 import { LineSegmentsGeometry } from 'three/examples/jsm/lines/LineSegmentsGeometry.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { BAY_WIDTH, BRIDGE_WIDTH, coreSign, ESCALATOR, LIFT, type Core, type Level, type Mall } from '../data/mall';
+import { BAY_WIDTH, BRIDGE_WIDTH, coreSign, ESCALATOR, LIFT, type Core, type Level, type Mall, type P, type Shop } from '../data/mall';
 import type { Pt, Route } from '../lib/route';
 import { OTHER_FLOORS_OPACITY, type Theme, type Zone } from '../theme';
 
@@ -36,7 +36,7 @@ interface Label {
 /** Least and most vertical distance between floors in the stacked view (m) */
 const FLOOR_GAP = [19, 26], FLOOR_GAP_LONG = [14, 39];
 /** How far the stacked view leans back from looking straight down */
-const STACK_TILT = 1.18;
+const STACK_TILT = 1.18, STACK_TILT_WIDE = 1.3;
 
 export class MallScene {
   private renderer: THREE.WebGLRenderer;
@@ -176,12 +176,16 @@ export class MallScene {
       pts = this.mall.levelIds.filter((l) => this.levels[l].visible).flatMap((l) =>
         [[-1, -1, 1], [1, -1, 1], [-1, 1, 0], [1, 1, 0]].map(([x, z, top]) => this.at(l, (x * w) / 2, this.mall.isParking(l) ? 0 : top * this.theme.model.wallHeight, (z * d) / 2)));
     }
+    // An irregular building is fitted by its true outline: the corners of a box around it would be empty.
+    const free = this.mall.free, whole = free && margin === 1.01;
+    if (whole) pts = this.mall.levelIds.filter((l) => this.levels[l].visible).flatMap((l) =>
+      free.outline[l].map(([x, z]) => this.at(l, x, this.mall.isParking(l) ? 0 : this.theme.model.wallHeight, z)));
     const box = new THREE.Box3().setFromPoints(pts);
     if (box.getSize(new THREE.Vector3()).length() < 34) box.expandByVector(new THREE.Vector3(13, 0, 13));
     const { min, max } = box;
-    const corners = [min.x, max.x].flatMap((x) => [min.y, max.y].flatMap((y) => [min.z, max.z].map((z) => new THREE.Vector3(x, y, z))));
+    const corners = whole ? pts : [min.x, max.x].flatMap((x) => [min.y, max.y].flatMap((y) => [min.z, max.z].map((z) => new THREE.Vector3(x, y, z))));
     const target = box.getCenter(new THREE.Vector3());
-    const tilt = this.view !== 'stack' ? 0.62 : STACK_TILT;
+    const tilt = this.view !== 'stack' ? 0.62 : this.stackTilt;
     const turn = this.view === 'stack' ? this.mall.stackTurn : 0;
     const dir = new THREE.Vector3(Math.sin(turn) * Math.sin(tilt), Math.cos(tilt), Math.cos(turn) * Math.sin(tilt));
 
@@ -385,14 +389,17 @@ export class MallScene {
   // ---- Building the model ---------------------------------------------------------
 
   /** Spreads the floors just enough to fill the free part of the screen, so a short screen doesn't shrink the plan. */
+  /** A broad building is seen flatter, or its floors would hide each other. */
+  private get stackTilt() { return this.mall.free ? STACK_TILT_WIDE : STACK_TILT; }
+
   private bestGap(freeW: number, freeH: number) {
     const { w, d } = this.mall.footprint;
     const c = Math.abs(Math.cos(this.mall.stackTurn)), s = Math.abs(Math.sin(this.mall.stackTurn));
-    const wide = w * c + d * s, deep = (w * s + d * c) * Math.cos(STACK_TILT);
+    const wide = w * c + d * s, deep = (w * s + d * c) * Math.cos(this.stackTilt);
     const [min, max] = this.mall.nearView ? FLOOR_GAP_LONG : FLOOR_GAP;
     const room = (wide * freeH) / freeW - deep;
     // See-through floors may overlap more without hiding each other.
-    return THREE.MathUtils.clamp(room / (this.mall.levelIds.length - 1) / Math.sin(STACK_TILT), this.solid ? 12 : min, max);
+    return THREE.MathUtils.clamp(room / (this.mall.levelIds.length - 1) / Math.sin(this.stackTilt), this.solid ? 12 : min, max);
   }
 
   private placeLevels() {
@@ -468,7 +475,8 @@ export class MallScene {
     const { model: m } = this.theme;
     const { w, d } = this.mall.footprint;
     const e = 1.2; // the slab runs slightly past the shops
-    const shape = roundedRect(-w / 2 - e, -d / 2 - e, w / 2 + e, d / 2 + e, m.slabCorner);
+    const free = this.mall.free;
+    const shape = free ? outlined(free.outline[level]) : roundedRect(-w / 2 - e, -d / 2 - e, w / 2 + e, d / 2 + e, m.slabCorner);
     const holes = level === this.mall.levelIds[this.mall.levelIds.length - 1] ? [] : this.mall.cores.map((c) => ({ x0: ESCALATOR.x0, x1: ESCALATOR.x1, z0: c.z + ESCALATOR.z0, z1: c.z + ESCALATOR.z1 }));
     const plain = holes.length;
     // A well is two openings with the bridge left standing between them.
@@ -479,6 +487,10 @@ export class MallScene {
       shape.holes.push(new THREE.Path([[h.x0, h.z0], [h.x1, h.z0], [h.x1, h.z1], [h.x0, h.z1]].map(([x, z]) => new THREE.Vector2(x, z))));
       if (i >= plain) this.railing(level, h);
     });
+    for (const v of free?.voids[level] ?? []) {
+      shape.holes.push(new THREE.Path(v.map(([x, z]) => new THREE.Vector2(x, z))));
+      this.parapet(level, v);
+    }
     const geo = extrude(shape, m.slabThickness, -m.slabThickness);
     const mesh = new THREE.Mesh(geo, [new THREE.MeshLambertMaterial({ color: colour }), new THREE.MeshLambertMaterial({ color: m.slabEdge })]);
     mesh.receiveShadow = true;
@@ -488,13 +500,23 @@ export class MallScene {
       const pts: number[] = [];
       const open = this.mall.wells[level] ?? [];
       const step = holo.gridSize;
-      for (let x = Math.ceil(-w / 2 / step) * step; x <= w / 2; x += step) {
+      if (free) {
+        // The grid stops at every wall it meets, inside or out
+        const edges = [free.outline[level], ...(free.voids[level] ?? [])];
+        for (const axis of [0, 1] as const) for (let v = Math.ceil(-200 / step) * step; v < 200; v += step) {
+          const hits = edges.flatMap((e) => e.flatMap((a, i) => {
+            const b = e[(i + 1) % e.length];
+            return (a[axis] > v) !== (b[axis] > v) ? [a[1 - axis] + ((b[1 - axis] - a[1 - axis]) * (v - a[axis])) / (b[axis] - a[axis])] : [];
+          })).sort((p, q) => p - q);
+          for (let i = 0; i + 1 < hits.length; i += 2) pts.push(...(axis ? [hits[i], 0.02, v, hits[i + 1], 0.02, v] : [v, 0.02, hits[i], v, 0.02, hits[i + 1]]));
+        }
+      } else for (let x = Math.ceil(-w / 2 / step) * step; x <= w / 2; x += step) {
         // The grid stops at the edge of a well
         let z = -d / 2 - e;
         for (const o of open) if (x > o.x0 && x < o.x1) { pts.push(x, 0.02, z, x, 0.02, o.z0); z = o.z1; }
         pts.push(x, 0.02, z, x, 0.02, d / 2 + e);
       }
-      for (let z = Math.ceil(-d / 2 / step) * step; z <= d / 2; z += step) {
+      if (!free) for (let z = Math.ceil(-d / 2 / step) * step; z <= d / 2; z += step) {
         const o = open.find((q) => z > q.z0 && z < q.z1);
         if (o) pts.push(-w / 2 - e, 0.02, z, o.x0, 0.02, z, o.x1, 0.02, z, w / 2 + e, 0.02, z);
         else pts.push(-w / 2 - e, 0.02, z, w / 2 + e, 0.02, z);
@@ -525,7 +547,7 @@ export class MallScene {
     for (const [x0, z0, x1, z1] of this.mall.walkways[level]) {
       if (Math.hypot(x1 - x0, z1 - z0) < 20) continue;
       for (const o of [-2.5, -2.05, -1.2, 1.2, 2.05, 2.5]) {
-        const dx = x0 === x1 ? o : 0, dz = x0 === x1 ? 0 : o;
+        const l = Math.hypot(x1 - x0, z1 - z0), dx = ((z1 - z0) / l) * o, dz = ((x1 - x0) / l) * o * (x0 === x1 || z0 === z1 ? 1 : -1);
         pts.push(x0 + dx, 0.12, z0 + dz, x1 + dx, 0.12, z1 + dz);
       }
     }
@@ -542,6 +564,66 @@ export class MallScene {
     for (const x of [h.x0, h.x1]) this.mesh(new THREE.BoxGeometry(0.18, 1.1, lz), core, g).position.set(x, 0.55, cz);
   }
 
+  /** The same around an opening of any shape, as one mesh. */
+  private parapet(level: Level, poly: P[]) {
+    const bars = poly.map((a, i) => wall(a, poly[(i + 1) % poly.length], 1.1, 0.18));
+    this.mesh(mergeGeometries(bars), this.theme.model.core, this.levels[level], true, true);
+  }
+
+  /** Back rooms, garden, glass roofs, lifts and escalators of a building without a regular plan. */
+  private buildFree(level: Level) {
+    const free = this.mall.free;
+    if (!free) return;
+    const g = this.levels[level];
+    const { model: m } = this.theme;
+    const mix = (a: string, b: string, k: number) => `#${new THREE.Color(a).lerp(new THREE.Color(b), k).getHexString()}`;
+    const solids = free.solids[level] ?? [];
+    if (solids.length) this.mesh(mergeGeometries(solids.map((s) => extrude(outlined(s), m.wallHeight * 0.8, 0))), mix(m.floor, m.core, 0.3), g, true, true);
+    for (const a of free.areas[level] ?? []) {
+      const colour = a.kind === 'green' ? mix(m.floor, m.foliage, 0.55) : a.kind === 'court' ? m.shops.leisure : mix(m.floor, m.door, 0.35);
+      this.mesh(extrude(outlined(a.poly), a.kind === 'glass' ? 1 : 0.15, 0), colour, g, false, true);
+    }
+    for (const l of free.lifts) {
+      if (!l.levels.includes(level)) continue;
+      const h = m.wallHeight + 0.8, s = LIFT.size, turn = Math.atan2(l.door[0] - l.x, l.door[1] - l.z);
+      const box = new THREE.Group();
+      box.position.set(l.x, 0, l.z);
+      box.rotation.y = turn;
+      this.mesh(new THREE.BoxGeometry(s, h, s), m.core, box).position.y = h / 2;
+      this.mesh(new THREE.BoxGeometry(2.2, 2.4, 0.2), m.door, box, false).position.set(0, 1.2, s / 2 + 0.05);
+      g.add(box);
+      this.label(this.labels, level, `Lift ${l.id}`, 'core', new THREE.Vector3(l.x, h, l.z), 13);
+    }
+    for (const e of free.escalators) {
+      if (e.lower !== level && e.upper !== level) continue;
+      const [x0, z0] = e.bottom, [x1, z1] = e.top, rise = e.lower === level;
+      const run = Math.hypot(x1 - x0, z1 - z0) - 2;
+      const bank = new THREE.Group();
+      bank.position.set((x0 + x1) / 2, 0, (z0 + z1) / 2);
+      bank.rotation.y = -Math.atan2(z1 - z0, x1 - x0);
+      for (const z of [-0.9, 0.9]) bank.add(this.escalator(run, rise ? 2.1 : -2.1, z));
+      g.add(bank);
+      const [x, z] = rise ? e.bottom : e.top;
+      this.label(this.labels, level, `Escalators ${e.id}`, 'core', new THREE.Vector3(x, 1, z), 12);
+    }
+  }
+
+  /** One escalator, rising 4.2 m towards +x. */
+  private escalator(run: number, y: number, z: number) {
+    const { model: m } = this.theme;
+    const slope = Math.atan2(4.2, run), length = Math.hypot(4.2, run);
+    const flight = new THREE.Group();
+    flight.position.set(0, y, z);
+    flight.rotation.z = slope;
+    this.mesh(new THREE.BoxGeometry(length, 0.3, 1.5), m.core, flight).position.y = -0.1;
+    for (const side of [-0.85, 0.85]) this.mesh(new THREE.BoxGeometry(length, 0.9, 0.12), m.door, flight).position.set(0, 0.35, side);
+    const n = 14;
+    const treads = new THREE.InstancedMesh(new THREE.BoxGeometry(0.12, 0.06, 1.4), new THREE.MeshLambertMaterial({ color: m.floor }), n);
+    for (let i = 0; i < n; i++) treads.setMatrixAt(i, new THREE.Matrix4().makeTranslation(-length / 2 + ((i + 0.5) * length) / n, 0.07, 0));
+    flight.add(treads);
+    return flight;
+  }
+
   private buildShops(level: Level) {
     const g = this.levels[level];
     const { model: m } = this.theme;
@@ -550,7 +632,7 @@ export class MallScene {
     for (const p of this.mall.shops.filter((q) => q.level === level)) {
       const [x0, z0, x1, z1] = p.rect;
       const k = m.shopGap / 2;
-      const plan = roundedRect(x0 + k, z0 + k, x1 - k, z1 - k, m.shopCorner);
+      const plan = p.poly ? outlined(p.poly) : roundedRect(x0 + k, z0 + k, x1 - k, z1 - k, m.shopCorner);
       const block = this.mesh(extrude(plan, m.wallHeight, 0), m.shops[p.category], g);
       if (m.neon) this.bands(plan, m.wallHeight, block);
       block.userData.id = p.id;
@@ -560,13 +642,16 @@ export class MallScene {
       const door = this.mesh(new THREE.BoxGeometry(alongZ ? 0.5 : 3, Math.min(2.4, m.wallHeight * 0.75), alongZ ? 3 : 0.5), m.door, g, false);
       door.position.set(p.door[0], Math.min(2.4, m.wallHeight * 0.75) / 2, p.door[1]);
       const inward = 0.2;
-      if (alongZ) door.position.x += p.door[0] === x0 ? inward : -inward;
+      if (p.poly) door.rotation.y = wallAngle(p.poly, p.door) + (alongZ ? Math.PI / 2 : 0);
+      else if (alongZ) door.position.x += p.door[0] === x0 ? inward : -inward;
       else door.position.z += p.door[1] === z0 ? inward : -inward;
       door.userData.id = p.id;
-      const area = (x1 - x0) * (z1 - z0);
-      this.label(this.labels, level, x1 - x0 < 15 ? p.name.replace(/ (?=\S+$)/, '\n') : p.name, 'shop', new THREE.Vector3((x0 + x1) / 2, m.wallHeight, (z0 + z1) / 2 + (p.labelShift ?? 0)), 10 + area / 100, p.id);
+      const area = p.poly ? Math.abs(measure(p.poly).area) : (x1 - x0) * (z1 - z0);
+      const [lx, lz] = middle(p);
+      this.label(this.labels, level, x1 - x0 < 15 ? p.name.replace(/ (?=\S+$)/, '\n') : p.name, 'shop', new THREE.Vector3(lx, m.wallHeight, lz + (p.labelShift ?? 0)), 10 + area / 100, p.id);
     }
     for (const c of this.mall.cores) this.buildCore(level, c);
+    this.buildFree(level);
     this.buildEntrances(level);
     for (const o of this.mall.wells[level] ?? []) this.label(this.labels, level, 'Bridge', 'core', new THREE.Vector3(0, 0.5, o.bridge), 7);
     for (const [x, z] of this.mall.planters[level] ?? []) this.planter(g, x, z);
@@ -592,21 +677,9 @@ export class MallScene {
     // Stacked flights: one pair sinks through the floor, the pair above it rises to the next.
     const e = ESCALATOR;
     const run = e.x1 - e.x0, drop = 4.2;
-    const slope = Math.atan2(drop, run), length = Math.hypot(drop, run);
     const i = this.mall.levelIds.indexOf(level);
     const flights = [...(i < this.mall.levelIds.length - 1 ? [-drop / 2] : []), ...(i > 0 ? [drop / 2] : [])];
-    for (const y of flights) for (const z of [e.z0 + 1, e.z1 - 1]) {
-      const flight = new THREE.Group();
-      flight.position.set(0, y, core.z + z);
-      flight.rotation.z = slope;
-      this.mesh(new THREE.BoxGeometry(length, 0.3, 1.5), m.core, flight).position.y = -0.1;
-      for (const side of [-0.85, 0.85]) this.mesh(new THREE.BoxGeometry(length, 0.9, 0.12), m.door, flight).position.set(0, 0.35, side);
-      const n = 14;
-      const treads = new THREE.InstancedMesh(new THREE.BoxGeometry(0.12, 0.06, 1.4), new THREE.MeshLambertMaterial({ color: m.floor }), n);
-      for (let i = 0; i < n; i++) treads.setMatrixAt(i, new THREE.Matrix4().makeTranslation(-length / 2 + ((i + 0.5) * length) / n, 0.07, 0));
-      flight.add(treads);
-      g.add(flight);
-    }
+    for (const y of flights) for (const z of [e.z0 + 1, e.z1 - 1]) g.add(this.escalator(run, y, core.z + z));
     this.label(this.labels, level, coreSign(core, 'Escalators'), 'core', new THREE.Vector3(0, i > 0 ? 3 : 0.5, core.z + 4), 8);
   }
 
@@ -623,6 +696,13 @@ export class MallScene {
       for (const o of [-2.4, 2.4]) this.mesh(new THREE.BoxGeometry(0.5, 3.4, 0.5), m.core, gate).position.set(o, 1.7, 0);
       this.mesh(new THREE.BoxGeometry(5.3, 0.6, 0.7), m.core, gate).position.set(0, 3.6, 0);
       if (side) gate.rotation.y = Math.PI / 2;
+      if (this.mall.free) {
+        gate.rotation.y = a.turn ?? 0;
+        gate.position.set(a.x, 0, a.z);
+        g.add(gate);
+        this.label(this.labels, level, a.sign, 'core', new THREE.Vector3(a.x, 4.4, a.z), 15);
+        continue;
+      }
       gate.position.set(side ? (Math.sign(a.x) * w) / 2 : a.x, 0, side ? a.z : (Math.sign(a.z) * d) / 2);
       g.add(gate);
       this.label(this.labels, level, a.sign, 'core', new THREE.Vector3(side ? Math.sign(a.x) * (w / 2 - 3) : a.x, 4.4, a.z), 15);
@@ -657,7 +737,7 @@ export class MallScene {
       }
       // Tinted floor: the zone colour softened towards the floor colour
       const tint = new THREE.Color(m.parkingFloor).lerp(new THREE.Color(zones[q.colour]), 0.38);
-      this.mesh(mergeGeometries(bayTint[q.colour]), `#${tint.getHexString()}`, g, false);
+      if (bayTint[q.colour].length) this.mesh(mergeGeometries(bayTint[q.colour]), `#${tint.getHexString()}`, g, false);
       this.label(this.labels, level, q.name, 'zone', new THREE.Vector3(q.label[0], 0.5, q.label[1]), 20, undefined, zones[q.colour]);
     }
     this.mesh(mergeGeometries(lines), m.bayLine, g, false);
@@ -683,6 +763,7 @@ export class MallScene {
     }
     for (const [x, z] of this.mall.planters[level] ?? []) this.planter(g, x, z);
     for (const c of this.mall.cores) this.buildCore(level, c);
+    this.buildFree(level);
     this.buildEntrances(level);
   }
 
@@ -722,7 +803,7 @@ export class MallScene {
         leg.points.forEach((p, i) => {
           parts.push(new THREE.CylinderGeometry(w / 2, w / 2, 0.3, 24).translate(p.x, y, p.z));
           const n = leg.points[i + 1];
-          if (n) parts.push(new THREE.BoxGeometry(Math.abs(n.x - p.x) || w, 0.3, Math.abs(n.z - p.z) || w).translate((p.x + n.x) / 2, y, (p.z + n.z) / 2));
+          if (n) parts.push(wall([p.x, p.z], [n.x, n.z], 0.3, w).translate(0, y - 0.15, 0));
         });
       }
       if (this.view === 'stack') {
@@ -760,7 +841,7 @@ export class MallScene {
       }
       const shop = this.mall.shops.find((q) => q.id === id);
       const pos = shop && !pin
-        ? new THREE.Vector3((shop.rect[0] + shop.rect[2]) / 2, t.model.wallHeight, (shop.rect[1] + shop.rect[3]) / 2)
+        ? new THREE.Vector3(middle(shop)[0], t.model.wallHeight, middle(shop)[1])
         : new THREE.Vector3(a.x, this.mall.pillarById.has(id) ? t.model.pillarHeight + 0.6 : y, a.z);
       this.label(this.overlayLabels, a.level, text, cls, pos, priority, shop || this.mall.pillarById.has(id) ? id : undefined);
     };
@@ -771,6 +852,42 @@ export class MallScene {
     if (this.view === 'stack' && this.solid) for (const l of this.mall.levelIds) this.fade(l, !this.solid.includes(l));
     this.dirty = true;
   }
+}
+
+/** A straight bar on the floor from a to b */
+function wall(a: P, b: P, height: number, width: number) {
+  return new THREE.BoxGeometry(Math.hypot(b[0] - a[0], b[1] - a[1]), height, width)
+    .rotateY(-Math.atan2(b[1] - a[1], b[0] - a[0])).translate((a[0] + b[0]) / 2, height / 2, (a[1] + b[1]) / 2);
+}
+
+const outlined = (poly: P[]) => new THREE.Shape(poly.map(([x, z]) => new THREE.Vector2(x, z)));
+
+function measure(poly: P[]) {
+  let area = 0, x = 0, z = 0;
+  poly.forEach((a, i) => {
+    const b = poly[(i + 1) % poly.length], k = a[0] * b[1] - b[0] * a[1];
+    area += k / 2; x += (a[0] + b[0]) * k; z += (a[1] + b[1]) * k;
+  });
+  return { area, x: x / (6 * area), z: z / (6 * area) };
+}
+
+/** Where a shop's name goes */
+const middle = (p: Shop): P => {
+  if (!p.poly) return [(p.rect[0] + p.rect[2]) / 2, (p.rect[1] + p.rect[3]) / 2];
+  const m = measure(p.poly);
+  return [m.x, m.z];
+};
+
+/** The direction of the wall that a door is in */
+function wallAngle(poly: P[], [x, z]: P) {
+  let best = Infinity, angle = 0;
+  poly.forEach((a, i) => {
+    const b = poly[(i + 1) % poly.length], dx = b[0] - a[0], dz = b[1] - a[1];
+    const k = THREE.MathUtils.clamp(((x - a[0]) * dx + (z - a[1]) * dz) / (dx * dx + dz * dz), 0, 1);
+    const d = Math.hypot(a[0] + dx * k - x, a[1] + dz * k - z);
+    if (d < best) { best = d; angle = -Math.atan2(dz, dx); }
+  });
+  return angle;
 }
 
 function roundedRect(x0: number, z0: number, x1: number, z1: number, r: number) {

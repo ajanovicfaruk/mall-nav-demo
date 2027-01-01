@@ -6,6 +6,7 @@ escalators and bridges, and "Find my car". All stores and offers are invented.
 
 1. **Halden Court**, compact: https://ajanovicfaruk.github.io/mall-nav-demo/
 2. **Skerrow Mile**, 48 by 240 m (1:5), shops between parking below and above: https://ajanovicfaruk.github.io/mall-nav-demo/#/long
+3. **White Lines**, about 168 by 175 m, a simplified tracing of a real design by Archimatika ([source](https://www.behance.net/gallery/259774693/WHITE-LINES)); store names and parking layout are invented: https://ajanovicfaruk.github.io/mall-nav-demo/#/white
 
 Tap the mall's name in the app to switch.
 
@@ -16,6 +17,7 @@ Tap the mall's name in the app to switch.
 | Colours, fonts, corner sizes, wall heights | `src/theme.ts` |
 | Halden Court: stores, promotions, pillars, walkways | `src/data/halden.ts` |
 | Skerrow Mile: the same | `src/data/skerrow.ts` |
+| White Lines: outlines, stores, voids, lifts and escalators in metres on the drawing | `src/data/whitelines.ts` |
 | Which demos are offered | `src/data/malls.ts` |
 
 ## Links for QR codes
@@ -31,6 +33,8 @@ Add `#/at/` and a place to the address to set "You are here"
 
 For Skerrow Mile, use `#/long/at/` instead, such as `#/long/at/pillar-s1`,
 `#/long/at/west-entrance-1`, `#/long/at/bridge-south` or `#/long/at/lift-3-l2` (lift group 3, Level 2). Floors are `b1`, `g`, `l1`, `l2`, `l3`, `roof`.
+
+For White Lines, use `#/white/at/`, such as `#/white/at/north-entrance`, `#/white/at/cinema-foyer` or `#/white/at/pillar-f3`. Floors are `p2`, `p1`, `l1`, `l2`, `l3`.
 
 ## For developers
 

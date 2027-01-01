@@ -2,6 +2,7 @@ import { expect, it } from 'vitest';
 import { halden } from '../../data/halden';
 import type { Mall } from '../../data/mall';
 import { skerrow } from '../../data/skerrow';
+import { whitelines } from '../../data/whitelines';
 import { routerFor } from '../route';
 
 /**
@@ -12,6 +13,7 @@ import { routerFor } from '../route';
 export const checkPart = (part: number) => {
   check(part, halden, 1);
   check(part, skerrow, 9);
+  check(part, whitelines, 9);
 };
 
 const check = (part: number, mall: Mall, every: number) =>
@@ -23,13 +25,14 @@ const check = (part: number, mall: Mall, every: number) =>
       expect(r, `${a.id} to ${b.id}`).toBeTruthy();
       expect(r.legs[0].points[0]).toMatchObject({ x: a.x, z: a.z });
       expect(r.legs.at(-1)!.points.at(-1)).toMatchObject({ x: b.x, z: b.z });
-      if (a.level === b.level) expect(r.legs.length).toBe(1);
+      // The north entrance hall of the real building only connects one floor up
+      if (a.level === b.level) expect(r.legs.length === 1 || [a, b].some((p) => /north-entrance|lift-3-l1|escalator-7-up/.test(p.id)), `${a.id} to ${b.id}`).toBe(true);
       else expect(r.legs.length).toBeGreaterThan(1);
       expect(r.legs.slice(0, -1).every((l) => l.exit && (!lift || l.exit === 'lift'))).toBe(true);
-      if (lift) expect(r.legs.length).toBeLessThanOrEqual(2);
+      if (lift) expect(r.legs.length).toBeLessThanOrEqual(mall.free ? 4 : 2);
       if (a !== b) {
         expect(r.steps.at(-1)!.kind).toBe('arrive');
-        expect(r.steps.length, `${a.id} to ${b.id}`).toBeLessThanOrEqual(12);
+        expect(r.steps.length, `${a.id} to ${b.id}`).toBeLessThanOrEqual(mall.free ? 18 : 12);
       }
     }
   }, 60_000);

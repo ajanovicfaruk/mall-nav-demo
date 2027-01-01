@@ -1,7 +1,9 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { halden } from '../data/halden';
 import { malls } from '../data/malls';
+import type { P } from '../data/mall';
 import { skerrow } from '../data/skerrow';
+import { whitelines } from '../data/whitelines';
 import { promoFor, routerFor } from './route';
 import { searchShops as search } from './search';
 import { linkTo, loadCar, readHash, saveCar } from './storage';
@@ -10,7 +12,7 @@ const { shops } = halden;
 const findRoute = routerFor(halden), findLong = routerFor(skerrow);
 const searchShops = (q: string) => search(shops, q);
 
-describe.each(malls)('$name', ({ shops, pillars, anchors, walkways, wells, levelIds, footprint, zones }) => {
+describe.each(malls.filter((m) => !m.free))('$name', ({ shops, pillars, anchors, walkways, wells, levelIds, footprint, zones }) => {
   it('has no duplicate ids', () => {
     expect(new Set(anchors.map((a) => a.id)).size).toBe(anchors.length);
     expect(new Set(pillars.map((p) => p.label)).size).toBe(pillars.length);
@@ -40,6 +42,68 @@ describe.each(malls)('$name', ({ shops, pillars, anchors, walkways, wells, level
       const over = walkways[l].filter((k) => k[0] < w.x1 && k[2] > w.x0 && k[1] < w.z1 && k[3] > w.z0);
       expect(over.map((k) => [k[1], k[3]])).toEqual([[w.bridge, w.bridge]]);
     }
+  });
+});
+
+describe('the real building', () => {
+  const free = whitelines.free!;
+  const inside = ([x, z]: P, poly: P[]) => poly.reduce((v, a, i) => {
+    const b = poly[(i + 1) % poly.length];
+    return (a[1] > z) !== (b[1] > z) && x < ((b[0] - a[0]) * (z - a[1])) / (b[1] - a[1]) + a[0] ? !v : v;
+  }, false);
+  /** Problems on one floor, found by looking at every half metre */
+  const scan = (level: string) => {
+    const bad = new Set<string>();
+    const blocks = [
+      ...whitelines.shops.filter((p) => p.level === level).map((p) => ({ id: p.id, poly: p.poly! })),
+      ...free.solids[level].map((poly, i) => ({ id: `solid ${i}`, poly })),
+      ...free.voids[level].map((poly, i) => ({ id: `void ${i}`, poly })),
+    ];
+    for (let x = -86; x < 86; x += 0.5) for (let z = -88; z < 89; z += 0.5) {
+      const here = blocks.filter((b) => inside([x + 0.01, z + 0.01], b.poly)).map((b) => b.id);
+      if (here.length > 1) bad.add(here.join(' overlaps '));
+      if (here.length && !inside([x, z], free.outline[level])) bad.add(`${here[0]} outside`);
+    }
+    for (const [x0, z0, x1, z1] of whitelines.walkways[level]) {
+      const n = Math.ceil(Math.hypot(x1 - x0, z1 - z0) * 4);
+      for (let i = 0; i <= n; i++) {
+        const p: P = [x0 + ((x1 - x0) * i) / n, z0 + ((z1 - z0) * i) / n];
+        for (const b of blocks) if (inside(p, b.poly)) bad.add(`walkway ${[x0, z0, x1, z1]} through ${b.id}`);
+        if (!inside(p, free.outline[level])) bad.add(`walkway ${[x0, z0, x1, z1]} outside`);
+      }
+    }
+    return [...bad];
+  };
+  it.each(whitelines.levelIds)('has nothing overlapping or blocked on %s', (level) => expect(scan(level)).toEqual([]));
+  it('has unique ids, and bays and pillars that leave the walkways free', () => {
+    expect(new Set(whitelines.anchors.map((a) => a.id)).size).toBe(whitelines.anchors.length);
+    for (const q of whitelines.zones) {
+      expect(q.bays.length, q.id).toBeGreaterThan(3);
+      expect(whitelines.pillars.filter((p) => p.zone === q.id).length, q.id).toBeGreaterThan(5);
+      for (const b of q.bays) for (const [x0, z0, x1, z1] of whitelines.walkways[q.level])
+        expect(x0 >= b.x1 || x1 <= b.x0 || Math.min(z0, z1) >= b.z0 + b.count * 2.5 || Math.max(z0, z1) <= b.z0).toBe(true);
+    }
+  });
+  it('has every door and lift a short, open step from a walkway', () => {
+    const go = routerFor(whitelines);
+    const bad = new Set<string>();
+    for (const p of whitelines.shops) {
+      const r = go(p.id, p.level === 'l3' ? 'cinema-foyer' : p.level === 'l2' ? 'food-hall' : 'heart');
+      if (!r) { bad.add(`${p.id} no route`); continue; }
+      const [a, b] = r.legs[0].points;
+      const n = 40;
+      for (let i = 2; i <= n; i++) {
+        const at: P = [a.x + ((b.x - a.x) * i) / n, a.z + ((b.z - a.z) * i) / n];
+        for (const q of [...whitelines.shops.filter((s) => s.level === p.level).map((s) => s.poly!), ...free.voids[p.level], ...free.solids[p.level]])
+          if (Math.hypot(at[0] - a.x, at[1] - a.z) > 0.4 && inside(at, q)) bad.add(`${p.id} ${[a.x + 84, a.z - 87.5, b.x + 84, b.z - 87.5].map(Math.round)}`);
+      }
+    }
+    expect([...bad]).toEqual([]);
+  });
+  it('gives sensible directions', () => {
+    const say = (a: string, b: string, free = false) => routerFor(whitelines)(a, b, free)!.steps.map((s) => s.text);
+    expect(say('main-entrance', 'yarlside').join()).toContain('escalators 1');
+    expect(say('south-entrance', 'cinema-screen-3', true).join()).toContain('lift 1');
   });
 });
 
