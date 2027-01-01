@@ -87,9 +87,10 @@ function MallApp({ mall }: { mall: Mall }) {
   /** For a long plan: the stretch of the chosen floor around you. */
   const nearby = () => {
     if (!mall.nearView || wholeFloor || view === 'stack') return undefined;
-    const reach = mall.nearView, edge = mall.footprint.d / 2 - reach, side = mall.footprint.w / 2;
-    const z = Math.min(Math.max(anchorById.get(here)!.z, -edge), edge);
-    return [{ level: view, x: -side, z: z - reach }, { level: view, x: side, z: z + reach }];
+    const reach = mall.nearView, edge = mall.footprint.d / 2 - reach, side = Math.max(0, mall.footprint.w / 2 - reach);
+    const at = anchorById.get(here)!, half = Math.min(reach, mall.footprint.w / 2);
+    const z = Math.min(Math.max(at.z, -edge), edge), x = Math.min(Math.max(at.x, -side), side);
+    return [{ level: view, x: x - half, z: z - reach }, { level: view, x: x + half, z: z + reach }];
   };
   const framed = () => (closeUp && route ? route.steps[step].focus : wholeRoute() ?? nearby());
 

@@ -3,6 +3,8 @@ import type { Category, Zone } from '../theme';
 
 export type Level = string;
 export type Line = [number, number, number, number];
+/** A point on a plan: x, z */
+export type P = [number, number];
 
 export interface Shop {
   id: string;
@@ -12,6 +14,8 @@ export interface Shop {
   sells: string;
   /** x0, z0, x1, z1 */
   rect: [number, number, number, number];
+  /** The true outline where it isn't a rectangle; `rect` is then the box around it */
+  poly?: P[];
   door: [number, number];
   promo?: string;
   /** Metres to slide the name along z, so neighbours' names don't collide */
@@ -76,6 +80,24 @@ export interface Anchor {
   id: string; name: string; level: Level; x: number; z: number;
   /** Set for a way into the building: the sign to show on the map */
   sign?: string;
+  /** Which way a gateway is turned (radians), for buildings that aren't a box */
+  turn?: number;
+}
+
+/** A lift anywhere on the plan, in a building without regular cores. */
+export interface FreeLift { id: string; x: number; z: number; door: P; levels: Level[] }
+/** One pair of escalators between two floors, from its lower end to its upper end. */
+export interface FreeEscalator { id: string; lower: Level; upper: Level; bottom: P; top: P }
+/** Everything a building with angled walls needs on top of a regular plan. */
+export interface FreePlan {
+  outline: Record<Level, P[]>;
+  /** Openings in the floor */
+  voids: Record<Level, P[][]>;
+  /** Back rooms, stairs and towers: drawn, but not places to go */
+  solids: Record<Level, P[][]>;
+  areas: Record<Level, { kind: 'green' | 'court' | 'glass'; poly: P[] }[]>;
+  lifts: FreeLift[];
+  escalators: FreeEscalator[];
 }
 
 /** Where cars drive in or change floor, on the west (-1) or east (1) side. Never used for walking routes. */
@@ -100,6 +122,7 @@ export interface MallPlan {
   walkways: Record<Level, Line[]>;
   planters: Record<Level, [number, number][]>;
   ramps?: Record<Level, CarRamp[]>;
+  free?: FreePlan;
   /** Named places for "Where are you?"; lifts are added automatically */
   places: Anchor[];
   start: string;
@@ -134,6 +157,34 @@ export function completeMall(plan: MallPlan) {
     ...(i < levels.length - 1 ? [{ id: plan.escalatorId(c, level, 'down'), name: `${coreName(c, 'escalator')} down, ${levelName(level)}`, level, x: ESCALATOR.landing, z: c.z + 4 }] : []),
     ...(i > 0 ? [{ id: plan.escalatorId(c, level, 'up'), name: `${coreName(c, 'escalator')} up, ${levelName(level)}`, level, x: -ESCALATOR.landing, z: c.z + 4 }] : []),
   ]));
+  /** Ways between floors: which two places they join and what that costs in metres of walking (waiting counts too). */
+  const links: { a: string; b: string; kind: 'lift' | 'escalator'; cost: number }[] = [];
+  /** What the directions call the lift or escalator at a place */
+  const signAt = new Map<string, string>();
+  const said = (c: Core, what: string) => (c.name ? coreSign(c, what) : `the ${what}`);
+  // One floor is usually quicker by escalator, and several floors by lift.
+  for (const c of cores) levelIds.forEach((upper, i) => {
+    const lower = levelIds[i + 1];
+    signAt.set(plan.liftId(c, upper), said(c, 'lift'));
+    for (const dir of ['up', 'down'] as const) signAt.set(plan.escalatorId(c, upper, dir), said(c, 'escalators'));
+    if (lower) links.push({ a: plan.escalatorId(c, upper, 'down'), b: plan.escalatorId(c, lower, 'up'), kind: 'escalator', cost: 20 });
+    for (let j = i + 1; j < levelIds.length; j++) links.push({ a: plan.liftId(c, upper), b: plan.liftId(c, levelIds[j]), kind: 'lift', cost: 26 + 4 * (j - i) });
+  });
+  for (const f of plan.free?.lifts ?? []) f.levels.forEach((level, i) => {
+    const id = `lift-${f.id}-${level}`;
+    namedAnchors.push({ id, name: `Lift ${f.id}, ${levelName(level)}`, level, x: f.door[0], z: f.door[1] });
+    signAt.set(id, `lift ${f.id}`);
+    for (let j = i + 1; j < f.levels.length; j++) links.push({ a: id, b: `lift-${f.id}-${f.levels[j]}`, kind: 'lift', cost: 26 + 4 * (j - i) });
+  });
+  for (const e of plan.free?.escalators ?? []) {
+    const ends = ([['up', e.lower, e.bottom], ['down', e.upper, e.top]] as const).map(([dir, level, [x, z]]) => {
+      const id = `escalator-${e.id}-${dir}`;
+      escalators.push({ id, name: `Escalators ${e.id} ${dir}, ${levelName(level)}`, level, x, z });
+      signAt.set(id, `escalators ${e.id}`);
+      return id;
+    });
+    links.push({ a: ends[0], b: ends[1], kind: 'escalator', cost: 20 });
+  }
   /** Every valid start or destination: named places, every shop door, every pillar. */
   const anchors: Anchor[] = [
     ...namedAnchors,
@@ -149,6 +200,8 @@ export function completeMall(plan: MallPlan) {
     parked: (l: Level) => info.get(l)!.parked ?? 0,
     isParking: (l: Level) => info.get(l)!.parked !== undefined,
     namedAnchors,
+    links,
+    signAt,
     anchors,
     anchorById: new Map(anchors.map((a) => [a.id, a])),
     shopById: new Map(plan.shops.map((p) => [p.id, p])),
